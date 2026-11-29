@@ -92,9 +92,9 @@ function check(name, ok, detail) { results.push({ name, ok: !!ok, detail }); if 
     }
     return out;
   });
-  const area = (x, y) => page.evaluate(([x, y]) => { let n = 0; for (let dy = -60; dy <= 60; dy += 6) for (let dx = -150; dx <= 150; dx += 10) if (N8.isWater(x + dx, y + dy)) n++; return n; }, [x, y]);
-  const z0 = zp[0];
-  const area0 = await area(z0.x, z0.y);
+  const pudArea = (x, y) => page.evaluate(([x, y]) => { const p = N8.puddleAt(x, y); return p ? Math.round(p.area) : 0; }, [x, y]);
+  const z0 = zp.find((q) => q.id === 'harp') || zp[3];
+  const area0 = await pudArea(z0.x, z0.y);
   const nPlays0 = await page.evaluate(() => N8.debug.plays().length);
   for (const q of zp.slice(0, 4)) { const [sx, sy] = S(q.x, q.y); await page.touchscreen.tap(sx, sy); await page.waitForTimeout(500); }
   const plays = (await page.evaluate(() => N8.debug.plays())).slice(nPlays0);
@@ -105,14 +105,15 @@ function check(name, ok, detail) { results.push({ name, ok: !!ok, detail }); if 
   const tr3 = await page.evaluate((pts) => ({ tint: pts.map((q) => +N8.tintAt(q.x, q.y).toFixed(3)), flot: pts.map((q) => N8.flotsam.filter((f) => Math.hypot(f.x - q.x, f.y - q.y) < 160).length), spots: N8.decals.filter((d) => d.k === 'spot').length, tintCells: N8.tintCells(0.03) }), zp.slice(0, 4));
   check('tapped puddles keep their colour and floating traces 3 s later', tr3.tint.every((v) => v > 0.04) && tr3.flot.filter((v) => v > 0).length >= 3, tr3);
   await page.waitForTimeout(6000);
-  const area1 = await area(z0.x, z0.y);
+  const area1 = await pudArea(z0.x, z0.y);
   const tr9 = await page.evaluate(() => ({ tintCells: N8.tintCells(0.03), flotsam: N8.flotsam.length }));
   check('colour keeps spreading through the water over time (watercolour bloom)', tr9.tintCells > tint1 * 1.15, { tintedCellsAt0s: tint1, at3s: tr3.tintCells, at9s: tr9.tintCells });
-  check('tapping makes the puddle grow a little (water spreads over the rim)', area1 > area0, { waterSamplesBefore: area0, after9s: area1 });
+  check('tapping makes the puddle grow a little and it stays wider', area1 > area0 * 1.02, { puddleAreaBefore: area0, after9s: area1 });
   await shot('02b_zones_traces_9s');
   // persistent growth: keep playing one zone -> a lily pad grows there and stays
   const pads0 = await page.evaluate(() => N8.pads.length);
-  const zq = zp[1] || zp[0];
+  const zplays = await page.evaluate(() => Object.fromEntries(N8.ZONES.map((z) => [z.id, z.plays])));
+  const zq = zp.slice().sort((a, b) => zplays[a.id] - zplays[b.id])[0];
   for (let i = 0; i < 6; i++) { const [sx, sy] = S(zq.x + (i - 3) * 14, zq.y); await page.touchscreen.tap(sx, sy); await page.waitForTimeout(300); }
   await page.waitForTimeout(3500);
   const padInfo = await page.evaluate((id) => ({ pads: N8.pads.length, zone: N8.ZONES.find((z) => z.id === id).level, grown: N8.pads.map((p) => +p.grow.toFixed(2)) }), zq.id);

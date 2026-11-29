@@ -324,7 +324,9 @@
   N8.puddleTap = function (x, y, r) {
     const Z = r.Z, s = pscale(y);
     // the stamp pushes water outward: the puddle grows a little and creeps over the dry rim
-    N8.addWater(x, y, 30 * s + 14, 0.016);
+    N8.addWater(x, y, 30 * s + 14, 0.012);
+    const dug = N8.digRim(x, y, 150 * s + 40, 0.03);
+    if (dug) N8.discover('water:widen', true);
     // its colour soaks into the water and spreads
     N8.addTint(x, y, 26 * s + 12, Z.rgb, 0.32 + Z.level * 0.04);
     // floating things stay behind and drift

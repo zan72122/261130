@@ -116,6 +116,7 @@
   }
   N8.initWater = function (level) {
     initGround();
+    D.g0 = D.g.slice();
     for (let k = 0; k < DN; k++) { D.w[k] = D.road[k] ? Math.max(0, level - D.g[k]) : 0; D.wet[k] = D.w[k] > 0.004 ? 1 : (D.road[k] ? 0.25 + 0.2 * Math.random() : 0); }
     updateMask(); labelPuddles(true);
   };
@@ -161,6 +162,23 @@
       const k = j * DX + i; if (!D.road[k]) continue; const d = Math.hypot(i - c[0], j - c[1]) / rr; if (d > 1) continue;
       D.w[k] += amt * (1 - d); D.wet[k] = 1;
     }
+  };
+  // stomping wears the rim of a puddle down: the dry ground touching the water nearest the tap sinks a little,
+  // water flows in and the puddle stays a bit wider (and so a bit deeper-sounding) from then on
+  N8.digRim = function (x, y, rad, amt) {
+    const cx = x / DCW, cy = yToT(y) * DY, rr = rad / DCW;
+    let n = 0;
+    for (let j = Math.max(1, (cy - rr * 0.6) | 0); j <= Math.min(DY - 2, (cy + rr * 0.6) | 0); j++) for (let i = Math.max(1, (cx - rr) | 0); i <= Math.min(DX - 2, (cx + rr) | 0); i++) {
+      const k = j * DX + i; if (!D.road[k] || D.w[k] > WTH) continue;
+      if (!(D.w[k - 1] > WTH || D.w[k + 1] > WTH || D.w[k - DX] > WTH || D.w[k + DX] > WTH)) continue;
+      const d = Math.hypot((i - cx) / rr, (j - cy) / (rr * 0.6)); if (d > 1) continue;
+      const f = 1 - d * 0.7;
+      // sink to just below the neighbouring water surface so the rim floods
+      let s = 1e9; for (const nb of [k - 1, k + 1, k - DX, k + DX]) if (D.w[nb] > WTH) s = Math.min(s, D.g[nb] + D.w[nb]);
+      const target = s - (WTH * 2.2);
+      if (D.g[k] > target && D.g[k] > D.g0[k] - 0.22) { D.g[k] = Math.max(target, D.g0[k] - 0.22, D.g[k] - amt * f * 3); D.w[k] += WTH * 1.5 * f; D.wet[k] = 1; n++; }
+    }
+    return n;
   };
   N8.addWet = function (x, y, r, amt) {
     const c = [x / DCW, yToT(y) * DY]; const rr = Math.max(0.6, r / DCW);
