@@ -1,0 +1,722 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>🚂</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+html,body{width:100%;height:100%;overflow:hidden;background:#a8dfff;touch-action:none}
+canvas{display:block;width:100%;height:100%;touch-action:none}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+'use strict';
+(() => {
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const TAU = Math.PI * 2;
+let W = 1024, H = 768, DPR = 1;
+const resize = () => {
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  W = window.innerWidth; H = window.innerHeight;
+  canvas.width = Math.round(W * DPR); canvas.height = Math.round(H * DPR);
+};
+window.addEventListener('resize', resize); resize();
+
+// 8 distinct colorful car designs & animal passengers
+const CARS = [
+  { body:'#ff8fab', roof:'#ff5d8f', trim:'#ffe5ec', pat:'dots',    animal:'rabbit',   mat:'bell',    tint:'#ff6b9d' },
+  { body:'#ffd166', roof:'#f4a261', trim:'#fff3c4', pat:'stripes', animal:'bear',     mat:'marimba', tint:'#f4a261' },
+  { body:'#7be0b5', roof:'#38b087', trim:'#e2fff2', pat:'wave',    animal:'cat',      mat:'xylo',    tint:'#38b087' },
+  { body:'#7cc6fe', roof:'#4ea8de', trim:'#e0f4ff', pat:'bubbles', animal:'frog',     mat:'kalimba', tint:'#4ea8de' },
+  { body:'#c7a4ff', roof:'#9b72e8', trim:'#f1e8ff', pat:'stars',   animal:'panda',    mat:'celesta', tint:'#9b72e8' },
+  { body:'#ffaa75', roof:'#f37b48', trim:'#ffece0', pat:'diamond', animal:'fox',      mat:'wood',    tint:'#f37b48' },
+  { body:'#fff07c', roof:'#f2c94c', trim:'#fffbe0', pat:'scallop', animal:'chick',    mat:'chime',   tint:'#f2c94c' },
+  { body:'#ff9999', roof:'#e86a7a', trim:'#ffe6e6', pat:'hearts',  animal:'elephant', mat:'brass',   tint:'#e86a7a' }
+];
+const SCALE = [261.63,293.66,329.63,392.00,440.00,523.25,587.33,659.25,783.99,880.00,1046.50,1174.66,1318.51,1567.98];
+
+// Gentle WebAudio synthesizer (unlocked on first tap)
+const Sfx = (() => {
+  let ac = null, out = null;
+  const ensure = () => {
+    if (!ac) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      ac = new AC(); out = ac.createGain(); out.gain.value = 0.42; out.connect(ac.destination);
+    }
+    if (ac.state === 'suspended') ac.resume().catch(() => {});
+    return ac;
+  };
+  const tone = (f, type, dur, vol, d = 0, to = null) => {
+    const a = ensure(); if (!a) return;
+    const t0 = a.currentTime + d, o = a.createOscillator(), g = a.createGain();
+    o.type = type; o.frequency.setValueAtTime(f, t0);
+    if (to) o.frequency.exponentialRampToValueAtTime(to, t0 + dur * 0.85);
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.linearRampToValueAtTime(vol, t0 + Math.min(0.018, dur * 0.25));
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    o.connect(g); g.connect(out); o.start(t0); o.stop(t0 + dur + 0.02);
+  };
+  const noise = (dur, freq, q, vol, d = 0) => {
+    const a = ensure(); if (!a) return;
+    const t0 = a.currentTime + d, len = Math.max(1, Math.floor(a.sampleRate * dur));
+    const buf = a.createBuffer(1, len, a.sampleRate), ch = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) ch[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.35));
+    const s = a.createBufferSource(), f = a.createBiquadFilter(), g = a.createGain();
+    s.buffer = buf; f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = q;
+    g.gain.setValueAtTime(vol, t0); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    s.connect(f); f.connect(g); g.connect(out); s.start(t0);
+  };
+  return {
+    ensure,
+    couple(n, type) {
+      if (!ensure()) return;
+      noise(0.075, 1100, 2.2, 0.26, 0);
+      tone(190, 'triangle', 0.08, 0.22, 0, 118);
+      tone(520, 'sine', 0.09, 0.14, 0.025, 420);
+      const base = SCALE[Math.min(SCALE.length - 1, Math.max(0, Math.floor((n - 3) * 0.55)))] * (1 + ((n - 3) % 2) * 0.028);
+      tone(base * 1.5, (type.mat === 'marimba' || type.mat === 'wood') ? 'triangle' : 'sine', 0.24, 0.16, 0.03);
+      if (type.mat === 'bell' || type.mat === 'celesta' || type.mat === 'chime') tone(base * 3, 'sine', 0.28, 0.07, 0.04);
+      const wf = Math.min(1180, 310 * Math.pow(1.033, Math.min(n - 3, 36)));
+      tone(wf, 'triangle', 0.11, 0.14, 0.07, wf * 1.04);
+      tone(wf * 1.25, 'sine', 0.22, 0.16, 0.16, wf * 1.28);
+      tone(wf * 1.5, 'sine', 0.22, 0.08, 0.16);
+      noise(0.18, wf * 2.2, 4, 0.035, 0.16);
+    },
+    chug(n, beat) {
+      if (!ac || ac.state !== 'running' || (beat % 4) > 1) return;
+      const depth = Math.min(1, (n - 2) / 18), strong = beat % 4 === 0;
+      const vol = (strong ? 0.075 : 0.048) * (0.7 + depth * 0.78);
+      noise(0.05, strong ? 370 : 560, 1.8, vol, 0);
+      tone(strong ? 94 : 132, 'triangle', 0.06, vol * 0.85, 0, 64);
+      if (n >= 8 && strong) tone(66, 'sine', 0.09, 0.045 * depth, 0);
+      if (n >= 16 && !strong) tone(240 + (beat % 8) * 18, 'sine', 0.06, 0.026 * depth, 0.01);
+    },
+    bell(hi) {
+      if (!ac || ac.state !== 'running') return;
+      const f = hi ? 1175 : 1046.5;
+      tone(f, 'sine', 0.34, 0.072); tone(f * 2.01, 'sine', 0.18, 0.028);
+    },
+    chirp(i) { const f = 460 + (i % 8) * 65; tone(f, 'sine', 0.11, 0.13, 0, f * 1.35); tone(f * 1.25, 'triangle', 0.1, 0.09, 0.08, f * 1.55); },
+    splash() { noise(0.12, 950, 1.2, 0.14); tone(320, 'sine', 0.12, 0.11, 0, 620); tone(520, 'sine', 0.1, 0.07, 0.05, 840); },
+    sparkle() { const f = SCALE[5 + Math.floor(Math.random() * 6)]; tone(f, 'sine', 0.22, 0.08); tone(f * 1.5, 'sine', 0.18, 0.04, 0.03); }
+  };
+})();
+
+// Scenic closed Catmull-Rom railway loop & river curve
+const TRACK_CTRL = [[210,215],[420,140],[640,220],[865,140],[1070,215],[1145,360],[1060,515],[855,576],[640,518],[420,582],[200,512],[130,358]];
+const catmull = (p0, p1, p2, p3, t) => {
+  const t2 = t * t, t3 = t2 * t;
+  return [0, 1].map(k => 0.5 * (2*p1[k] + (-p0[k]+p2[k])*t + (2*p0[k]-5*p1[k]+4*p2[k]-p3[k])*t2 + (-p0[k]+3*p1[k]-3*p2[k]+p3[k])*t3));
+};
+const wrapAng = (a) => { while (a > Math.PI) a -= TAU; while (a < -Math.PI) a += TAU; return a; };
+
+const TRACK = [];
+let TRACK_LEN = 0;
+(() => {
+  const raw = [], n = TRACK_CTRL.length;
+  for (let i = 0; i < n; i++) for (let j = 0; j < 50; j++) raw.push(catmull(TRACK_CTRL[(i-1+n)%n], TRACK_CTRL[i], TRACK_CTRL[(i+1)%n], TRACK_CTRL[(i+2)%n], j / 50));
+  const cum = [0];
+  for (let i = 1; i <= raw.length; i++) cum.push(cum[i-1] + Math.hypot(raw[i%raw.length][0] - raw[i-1][0], raw[i%raw.length][1] - raw[i-1][1]));
+  TRACK_LEN = cum[raw.length];
+  const M = 720;
+  for (let i = 0, k = 0; i < M; i++) {
+    const tgt = (i / M) * TRACK_LEN;
+    while (k < raw.length - 1 && cum[k+1] < tgt) k++;
+    const u = (tgt - cum[k]) / Math.max(1e-6, cum[k+1] - cum[k]), a = raw[k], b = raw[(k+1)%raw.length];
+    TRACK.push({ x: a[0] + (b[0]-a[0])*u, y: a[1] + (b[1]-a[1])*u, ang: 0, curv: 0 });
+  }
+  for (let i = 0; i < M; i++) TRACK[i].ang = Math.atan2(TRACK[(i+1)%M].y - TRACK[(i-1+M)%M].y, TRACK[(i+1)%M].x - TRACK[(i-1+M)%M].x);
+  for (let i = 0; i < M; i++) TRACK[i].curv = wrapAng(TRACK[(i+2)%M].ang - TRACK[(i-2+M)%M].ang);
+})();
+
+const sampleTrack = (s) => {
+  const M = TRACK.length, f = ((((s % TRACK_LEN) + TRACK_LEN) % TRACK_LEN) / TRACK_LEN) * M;
+  const i0 = Math.floor(f) % M, i1 = (i0 + 1) % M, u = f - Math.floor(f), a = TRACK[i0], b = TRACK[i1];
+  return { x: a.x + (b.x-a.x)*u, y: a.y + (b.y-a.y)*u, ang: a.ang + wrapAng(b.ang - a.ang)*u, curv: a.curv + (b.curv-a.curv)*u };
+};
+const nearestS = (x, y) => {
+  let bi = 0, bd = 1e9;
+  for (let i = 0; i < TRACK.length; i++) { const d = (TRACK[i].x-x)**2 + (TRACK[i].y-y)**2; if (d < bd) { bd = d; bi = i; } }
+  return (bi / TRACK.length) * TRACK_LEN;
+};
+
+const RIVER = [];
+(() => {
+  const c = [[295,-90],[335,90],[365,225],[395,365],[418,520],[435,650],[495,860]];
+  for (let i = 0; i < c.length - 1; i++) for (let j = 0; j < 14; j++) RIVER.push(catmull(c[Math.max(0,i-1)], c[i], c[i+1], c[Math.min(c.length-1,i+2)], j / 14));
+  RIVER.push(c[c.length - 1]);
+})();
+const sampleRiver = (t) => {
+  const f = Math.max(0, Math.min(1, t)) * (RIVER.length - 1), i = Math.min(RIVER.length - 2, Math.floor(f)), u = f - i, a = RIVER[i], b = RIVER[i+1];
+  return { x: a[0]+(b[0]-a[0])*u, y: a[1]+(b[1]-a[1])*u, ang: Math.atan2(b[1]-a[1], b[0]-a[0]) };
+};
+
+const STATION_S = nearestS(640, 518), FLOWER_S = nearestS(640, 220), CROSSING_S = nearestS(855, 576);
+const BRIDGE1_S = nearestS(350, 155), BRIDGE2_S = nearestS(425, 582);
+
+const HOUSES = [
+  [605,342,68,48,'#fff5e4','#ff7b89',1],[705,322,74,54,'#eef9ff','#5eb8ff',1],[812,352,64,46,'#fffbe0','#ffad60',0],
+  [672,412,62,44,'#f6edff','#b388ff',1],[915,322,66,48,'#e8fff2','#52c49c',0],[515,382,58,42,'#ffeef3','#f78fb3',1]
+];
+const TREES = [
+  [105,155,1.1],[275,265,0.9],[505,275,1],[765,245,0.95],[965,235,1.15],[1185,180,1.05],[1215,495,1.1],
+  [995,440,0.9],[535,455,0.9],[260,415,1],[80,490,1.15],[165,610,0.95],[545,620,0.9],[1140,600,0.85]
+].map(([x, y, sc], i) => ({ x, y, sc, ph: i * 1.1, col: ['#68c97d','#57b872','#7fd685'][i % 3] }));
+const SPEC_SPOTS = [
+  [742,468,0,1],[935,512,1,1],[555,468,2,0],[320,340,3,0],[640,285,4,1],[1045,355,5,1],
+  [795,628,6,1],[930,625,7,1],[470,290,0,1],[760,295,1,0],[245,320,2,1],[1015,295,3,1],
+  [1185,415,4,1],[590,605,5,0],[1080,575,6,1],[300,575,7,1],[180,275,0,1],[810,205,2,1]
+];
+
+// --- Game State ---
+let worldT = 0, bag = [], nextCarIdx = -1;
+const pickCarType = () => {
+  if (!bag.length) {
+    bag = CARS.map((_, i) => i);
+    for (let i = bag.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [bag[i], bag[j]] = [bag[j], bag[i]]; }
+    if (nextCarIdx !== -1 && bag[bag.length - 1] === nextCarIdx) [bag[0], bag[bag.length - 1]] = [bag[bag.length - 1], bag[0]];
+  }
+  return bag.pop();
+};
+nextCarIdx = pickCarType();
+
+const makeCar = (typeIdx, isLoco = false) => ({
+  typeIdx, isLoco, sOff: 0, sVel: 0, bY: 0, bVel: 0, sway: 0, blink: 1.5 + Math.random() * 3, wave: 0, happy: 0, pop: isLoco ? 1 : 0.25
+});
+const BASE_SPACING = 96;
+const train = { headS: STATION_S + 145, speed: 88, wheel: 0, chugAcc: 0, beat: 0, cars: [makeCar(0, true), makeCar(0), makeCar(1)] };
+const cam = { x: 640, y: 378, zoom: 1.24 };
+const dock = { x: 0, y: 0, w: 176, h: 106, sx: 1, sy: 1, vx: 0, vy: 0, pulse: 0, glow: 0 };
+const crossing = { active: false, gate: 0, bellT: 0, hi: false, lightT: 0 };
+const duck = { t: 0.38, dir: 1, ripT: 0, happy: 0 };
+const clouds = Array.from({ length: 6 }, (_, i) => ({ x: i * 260 - 100, y: 40 + (i % 3) * 32, sc: 0.75 + (i % 3) * 0.25, spd: 8 + (i % 4) * 3 }));
+const spectators = SPEC_SPOTS.slice(0, 6).map(([x, y, a, f], i) => ({ x, y, a, f, jy: 0, jv: 0, wave: 0, happy: 0, blink: 1 + i * 0.6, pop: 1 }));
+const steam = [], drops = [], ripples = [], flowers = [], petals = [], sparks = [], swooshes = [], riverPetals = [];
+
+for (let i = 0; i < 14; i++) {
+  const p = sampleTrack((i / 14) * TRACK_LEN), side = i % 2 ? 1 : -1, d = 34 + (i % 3) * 10;
+  flowers.push({ x: p.x - Math.sin(p.ang) * side * d, y: p.y + Math.cos(p.ang) * side * d, col: CARS[i % CARS.length].tint, sc: 1, tSc: 1, ph: i * 0.7, pt: 3 + Math.random() * 5 });
+}
+
+const baseScale = () => Math.min(W / 1320, (H - 96) / 690);
+const w2s = (wx, wy) => { const s = baseScale() * cam.zoom; return { x: W * 0.5 + (wx - cam.x) * s, y: (H - 52) * 0.5 + (wy - cam.y) * s }; };
+const s2w = (sx, sy) => { const s = baseScale() * cam.zoom; return { x: cam.x + (sx - W * 0.5) / s, y: cam.y + (sy - (H - 52) * 0.5) / s }; };
+const carSpacing = () => Math.min(BASE_SPACING, (TRACK_LEN * 0.935) / Math.max(1, train.cars.length));
+const carScale = () => Math.max(0.45, carSpacing() / BASE_SPACING);
+const loopDist = (a, b) => { const d = ((a - b) % TRACK_LEN + TRACK_LEN) % TRACK_LEN; return Math.abs(d > TRACK_LEN * 0.5 ? d - TRACK_LEN : d); };
+const updateDock = () => { dock.w = Math.min(196, Math.max(152, W * 0.17)); dock.h = Math.min(112, Math.max(92, H * 0.145)); dock.x = W * 0.5; dock.y = H - dock.h * 0.5 - Math.max(14, H * 0.022); };
+updateDock();
+
+const addSparks = (x, y, n, col = null, world = true) => {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * TAU, sp = (world ? 45 : 70) + Math.random() * (world ? 95 : 120);
+    sparks.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 25, r: 4 + Math.random() * 6, col: col || CARS[Math.floor(Math.random() * CARS.length)].tint, life: 1, heart: Math.random() < 0.26, world });
+  }
+};
+const addSplash = (x, y, n = 7) => {
+  ripples.push({ x, y, r: 4, maxR: 38 + Math.random() * 18, life: 1 });
+  for (let i = 0; i < n; i++) {
+    const a = -2.65 + Math.random() * 2.15, sp = 40 + Math.random() * 65;
+    drops.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 30, r: 2.5 + Math.random() * 2.5, life: 1, col: '#b8ecff', wet: 1 });
+  }
+};
+const plantFlower = (s, tint) => {
+  if (flowers.length >= 210) return;
+  const p = sampleTrack(s), side = Math.random() < 0.5 ? 1 : -1, d = 30 + Math.random() * 28;
+  const fx = p.x - Math.sin(p.ang) * side * d, fy = p.y + Math.cos(p.ang) * side * d;
+  for (let i = 0; i < RIVER.length; i += 4) if (Math.hypot(RIVER[i][0] - fx, RIVER[i][1] - fy) < 40) return;
+  flowers.push({ x: fx, y: fy, col: tint, sc: 0.05, tSc: 0.85 + Math.random() * 0.45, ph: Math.random() * TAU, pt: 4 + Math.random() * 6 });
+};
+
+// Core Action: 1 Tap = +1 Car at Tail
+function coupleNewCar(fromX, fromY) {
+  const idx = nextCarIdx, type = CARS[idx];
+  nextCarIdx = pickCarType();
+  const c = makeCar(idx); c.bVel = -168; c.sVel = -96; c.happy = 2.6; c.wave = 2.6;
+  train.cars.push(c);
+  const len = train.cars.length;
+  for (let i = Math.max(0, len - 6); i < len - 1; i++) {
+    const k = 1 - (len - 1 - i) * 0.17;
+    train.cars[i].sVel += 65 * k; train.cars[i].bVel -= 55 * k; train.cars[i].happy = Math.max(train.cars[i].happy, 1.4);
+  }
+  dock.vx += 4.2; dock.vy -= 4.5; dock.glow = 1;
+  const tailS = train.headS - (len - 1) * carSpacing(), tp = sampleTrack(tailS), ts = w2s(tp.x, tp.y);
+  swooshes.push({ x0: fromX, y0: fromY, cx: (fromX + ts.x) * 0.5, cy: Math.min(fromY, ts.y) - 90, x1: ts.x, y1: ts.y, t: 0, col: type.tint });
+  addSparks(tp.x, tp.y, 12, type.tint, true); addSparks(fromX, fromY, 8, type.tint, false);
+  plantFlower(tailS + (Math.random() - 0.5) * 30, type.tint);
+
+  const want = Math.min(SPEC_SPOTS.length, 6 + Math.floor((len - 3) / 2));
+  while (spectators.length < want) {
+    const [x, y, a, f] = SPEC_SPOTS[spectators.length];
+    spectators.push({ x, y, a, f, jy: 0, jv: -150, wave: 3, happy: 3, blink: 2, pop: 0.1 });
+    addSparks(x, y - 10, 6, CARS[a].tint, true);
+  }
+  for (const sp of spectators) if (Math.hypot(sp.x - tp.x, sp.y - tp.y) < 280 || len >= 20) {
+    if (sp.jy >= -1) sp.jv = -110 - Math.random() * 55;
+    sp.happy = Math.max(sp.happy, 1.8); sp.wave = Math.max(sp.wave, 2.2);
+  }
+  Sfx.couple(len, type);
+}
+
+// Pointer Input (Tap + Drag)
+let ptrId = null, lastX = 0, lastY = 0;
+canvas.addEventListener('pointerdown', (e) => {
+  e.preventDefault(); Sfx.ensure(); updateDock();
+  const r = canvas.getBoundingClientRect(), sx = e.clientX - r.left, sy = e.clientY - r.top;
+  ptrId = e.pointerId; lastX = sx; lastY = sy;
+  if (Math.abs(sx - dock.x) <= dock.w * 0.58 && Math.abs(sy - dock.y) <= dock.h * 0.58) { coupleNewCar(dock.x, dock.y - 12); return; }
+  const wp = s2w(sx, sy), stP = sampleTrack(STATION_S);
+  if (Math.hypot(wp.x - stP.x, wp.y - (stP.y + 38)) < 84) { coupleNewCar(sx, sy); return; }
+  const sp = carSpacing(), hitR = 45 * carScale();
+  for (let i = 0; i < train.cars.length; i++) {
+    const p = sampleTrack(train.headS - i * sp + train.cars[i].sOff);
+    if (Math.hypot(wp.x - p.x, wp.y - p.y) < hitR) {
+      train.cars[i].bVel = -150; train.cars[i].happy = 2.4; train.cars[i].wave = 2.4;
+      addSparks(p.x, p.y - 16, 9, CARS[train.cars[i].typeIdx].tint, true); Sfx.chirp(train.cars[i].typeIdx); return;
+    }
+  }
+  for (const an of spectators) if (Math.hypot(wp.x - an.x, wp.y - an.y) < 44) {
+    an.jv = -165; an.happy = 2.5; an.wave = 2.8; addSparks(an.x, an.y - 18, 8, CARS[an.a].tint, true); Sfx.chirp(an.a); return;
+  }
+  for (let i = 0; i < RIVER.length; i += 2) if (Math.hypot(wp.x - RIVER[i][0], wp.y - RIVER[i][1]) < 44) { addSplash(wp.x, wp.y, 10); duck.happy = 2; Sfx.splash(); return; }
+  addSparks(wp.x, wp.y, 8, null, true);
+  if (flowers.length < 210 && wp.y > 110) flowers.push({ x: wp.x, y: wp.y, col: CARS[Math.floor(Math.random() * CARS.length)].tint, sc: 0.05, tSc: 0.9 + Math.random() * 0.4, ph: Math.random() * TAU, pt: 4 });
+  Sfx.sparkle();
+}, { passive: false });
+
+canvas.addEventListener('pointermove', (e) => {
+  if (e.pointerId !== ptrId) return;
+  const r = canvas.getBoundingClientRect(), sx = e.clientX - r.left, sy = e.clientY - r.top;
+  if (Math.hypot(sx - lastX, sy - lastY) < 16) return;
+  lastX = sx; lastY = sy;
+  const wp = s2w(sx, sy); addSparks(wp.x, wp.y, 2, null, true);
+  for (let i = 0; i < RIVER.length; i += 4) if (Math.hypot(wp.x - RIVER[i][0], wp.y - RIVER[i][1]) < 36) { ripples.push({ x: wp.x, y: wp.y, r: 3, maxR: 32, life: 1 }); if (Math.random() < 0.25) Sfx.splash(); break; }
+  for (const an of spectators) if (Math.hypot(wp.x - an.x, wp.y - an.y) < 58 && an.jy >= -1) { an.jv = -115; an.happy = 1.6; an.wave = 2; }
+}, { passive: false });
+const endPtr = (e) => { if (e.pointerId === ptrId) ptrId = null; };
+canvas.addEventListener('pointerup', endPtr); canvas.addEventListener('pointercancel', endPtr);
+
+// --- Continuous Physics Simulation ---
+let steamT = 0, flowerT = 0, chimT = 0;
+function update(dt) {
+  worldT += dt; updateDock();
+  const n = train.cars.length, sp = carSpacing(), sc = carScale(), ds = train.speed * dt;
+  train.headS = (train.headS + ds) % TRACK_LEN; train.wheel += ds * 0.085; train.chugAcc += ds;
+  if (train.chugAcc >= 24) { train.chugAcc -= 24; train.beat++; Sfx.chug(n, train.beat); }
+
+  const gT = Math.min(1, Math.max(0, (n - 3) / 19)), eT = Math.min(1, Math.max(0, (n - 22) / 35));
+  const headP = sampleTrack(train.headS), fw = 0.34 * (1 - gT), ck = 1 - Math.exp(-dt * 2.4);
+  cam.x += (640 + (headP.x - 640) * fw - cam.x) * ck;
+  cam.y += (374 + (headP.y - 374) * fw - cam.y) * ck;
+  cam.zoom += ((1.24 - 0.28 * gT - 0.06 * eT) - cam.zoom) * ck;
+
+  let nearCross = false, onBridge = false;
+  for (let i = 0; i < n; i++) {
+    const c = train.cars[i], s = train.headS - i * sp + c.sOff, p = sampleTrack(s);
+    c.sVel += (-95 * c.sOff - 9 * c.sVel) * dt; c.sOff += c.sVel * dt;
+    c.bVel += (-160 * c.bY - 11 * c.bVel) * dt; c.bY += c.bVel * dt;
+    c.sway += (p.curv * 2.2 - c.sway) * Math.min(1, dt * 8);
+    c.pop += (1 - c.pop) * Math.min(1, dt * 11);
+    c.blink -= dt; if (c.blink < -0.14) c.blink = 2.2 + Math.random() * 3.5;
+    c.happy = Math.max(0, c.happy - dt); c.wave = Math.max(0, c.wave - dt);
+    if (loopDist(s, CROSSING_S) < 125) nearCross = true;
+    if (loopDist(s, BRIDGE1_S) < 42 || loopDist(s, BRIDGE2_S) < 42) onBridge = true;
+    if (loopDist(s, STATION_S) < 45 || loopDist(s, FLOWER_S) < 45) c.wave = Math.max(c.wave, 0.5);
+  }
+
+  if ((steamT += dt) >= 0.14) {
+    steamT = 0;
+    const lp = sampleTrack(train.headS), flip = Math.cos(lp.ang) < 0, rot = flip ? lp.ang + Math.PI : lp.ang;
+    const lx = 22 * sc * (flip ? -1 : 1), ly = -26 * sc;
+    const cx = lp.x + lx * Math.cos(rot) - ly * Math.sin(rot), cy = lp.y + lx * Math.sin(rot) + ly * Math.cos(rot);
+    steam.push({ x: cx, y: cy, vx: 14 + Math.sin(worldT * 0.7) * 10, vy: -24 - Math.random() * 14, r: (7 + Math.random() * 4) * sc, life: 1, max: 2.3 + Math.random() * 0.9 });
+    if (Math.random() < 0.28) drops.push({ x: cx, y: cy + 8, vx: (Math.random() - 0.5) * 18, vy: -8, r: 2.3, life: 1, col: '#d8f3ff', wet: 0 });
+  }
+  if (onBridge && Math.random() < dt * 7.5) { const bp = sampleTrack(Math.random() < 0.5 ? BRIDGE1_S : BRIDGE2_S); addSplash(bp.x + (Math.random() - 0.5) * 30, bp.y + 16 + Math.random() * 14, 3); }
+  if ((flowerT += dt) >= 0.65) {
+    flowerT = 0;
+    for (let i = 0; i < n; i += Math.max(1, Math.floor(n / 4))) {
+      const s = train.headS - i * sp;
+      if (loopDist(s, STATION_S) < 110 || loopDist(s, FLOWER_S) < 130) plantFlower(s, CARS[train.cars[i].typeIdx].tint);
+    }
+  }
+  if ((chimT += dt) >= 0.95) { chimT = 0; const h = HOUSES[Math.floor(Math.random() * HOUSES.length)]; if (h[6]) steam.push({ x: h[0] + h[2] * 0.24, y: h[1] - h[3] * 0.8, vx: 12, vy: -14, r: 5, life: 1, max: 2.6 }); }
+
+  crossing.active = nearCross || n >= 20;
+  crossing.gate += ((crossing.active ? 1 : 0) - crossing.gate) * Math.min(1, dt * 6);
+  if (crossing.active) { crossing.lightT += dt * 4.6; if ((crossing.bellT -= dt) <= 0) { crossing.bellT = 0.44; crossing.hi = !crossing.hi; Sfx.bell(crossing.hi); } }
+
+  for (const an of spectators) {
+    an.pop += (1 - an.pop) * Math.min(1, dt * 8);
+    if ((an.blink -= dt) < -0.14) an.blink = 2 + Math.random() * 3.5;
+    an.happy = Math.max(0, an.happy - dt); an.wave = Math.max(0, an.wave - dt);
+    if (an.jy < 0 || an.jv !== 0) { an.jv += 460 * dt; an.jy += an.jv * dt; if (an.jy >= 0) { an.jy = 0; an.jv = 0; } }
+    if (Math.hypot(an.x - headP.x, an.y - headP.y) < 165 || n >= 20) {
+      an.wave = Math.max(an.wave, 0.8);
+      if (an.jy === 0 && Math.random() < dt * (n >= 20 ? 1.1 : 2)) { an.jv = -105 - Math.random() * 45; an.happy = 1.2; }
+    }
+  }
+
+  duck.t += duck.dir * dt * 0.025; if (duck.t > 0.72) duck.dir = -1; else if (duck.t < 0.25) duck.dir = 1;
+  duck.happy = Math.max(0, duck.happy - dt);
+  if ((duck.ripT -= dt) <= 0) { duck.ripT = 0.75; const dp = sampleRiver(duck.t); ripples.push({ x: dp.x, y: dp.y, r: 5, maxR: 26, life: 0.85 }); }
+  for (let i = riverPetals.length - 1; i >= 0; i--) if ((riverPetals[i].t += dt * 0.035) > 1) riverPetals.splice(i, 1);
+  for (const cl of clouds) { cl.x += cl.spd * dt; if (cl.x > 1520) cl.x = -240; }
+  for (const f of flowers) {
+    f.sc += (f.tSc - f.sc) * Math.min(1, dt * 6);
+    if ((f.pt -= dt) <= 0) { f.pt = 5 + Math.random() * 7; if (petals.length < 70) petals.push({ x: f.x, y: f.y - 6, vx: 16 + Math.random() * 14, vy: -6 + Math.random() * 12, ang: Math.random() * TAU, sp: (Math.random() - 0.5) * 4, col: f.col, life: 1 }); }
+  }
+  for (let i = steam.length - 1; i >= 0; i--) { const p = steam[i]; p.x += (p.vx + Math.sin(worldT + i) * 6) * dt; p.y += p.vy * dt; p.r += 9 * dt; if ((p.life -= dt / p.max) <= 0) steam.splice(i, 1); }
+  for (let i = drops.length - 1; i >= 0; i--) { const d = drops[i]; d.vy += 260 * dt; d.x += d.vx * dt; d.y += d.vy * dt; if ((d.life -= dt * 1.3) <= 0) { if (d.wet) ripples.push({ x: d.x, y: d.y, r: 2, maxR: 22, life: 0.7 }); drops.splice(i, 1); } }
+  for (let i = ripples.length - 1; i >= 0; i--) { const r = ripples[i]; r.r += (r.maxR - r.r) * dt * 2.6 + 10 * dt; if ((r.life -= dt * 0.72) <= 0) ripples.splice(i, 1); }
+  for (let i = petals.length - 1; i >= 0; i--) {
+    const p = petals[i]; p.x += (p.vx + Math.sin(worldT * 2 + i) * 12) * dt; p.y += (p.vy + 14) * dt; p.ang += p.sp * dt; p.life -= dt * 0.22;
+    if (p.life < 0.7 && riverPetals.length < 28 && Math.abs(p.x - 385) < 55) {
+      for (let k = 0; k < RIVER.length; k += 5) if (Math.hypot(RIVER[k][0] - p.x, RIVER[k][1] - p.y) < 28) { riverPetals.push({ t: k / RIVER.length, off: (Math.random() - 0.5) * 28, col: p.col }); ripples.push({ x: p.x, y: p.y, r: 2, maxR: 16, life: 0.6 }); p.life = 0; break; }
+    }
+    if (p.life <= 0) petals.splice(i, 1);
+  }
+  for (let i = sparks.length - 1; i >= 0; i--) { const s = sparks[i]; s.vy += 90 * dt; s.x += s.vx * dt; s.y += s.vy * dt; if ((s.life -= dt * 1.45) <= 0) sparks.splice(i, 1); }
+  for (let i = swooshes.length - 1; i >= 0; i--) if ((swooshes[i].t += dt * 3.2) >= 1) swooshes.splice(i, 1);
+
+  dock.vx += (1 - dock.sx) * 180 * dt - dock.vx * 12 * dt; dock.sx += dock.vx * dt;
+  dock.vy += (1 - dock.sy) * 180 * dt - dock.vy * 12 * dt; dock.sy += dock.vy * dt;
+  dock.pulse += dt * 2.8; dock.glow = Math.max(0, dock.glow - dt * 2.5);
+}
+
+// --- Vector Drawing Helpers ---
+const rr = (x, y, w, h, r) => { ctx.beginPath(); ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r); ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath(); };
+const circ = (x, y, r, col) => { if (col) ctx.fillStyle = col; ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill(); };
+const ell = (x, y, rx, ry, col, rot = 0) => { if (col) ctx.fillStyle = col; ctx.beginPath(); ctx.ellipse(x, y, rx, ry, rot, 0, TAU); ctx.fill(); };
+const drawStar = (x, y, r, col, a = 1) => {
+  ctx.save(); ctx.globalAlpha = a; ctx.fillStyle = col; ctx.beginPath();
+  for (let i = 0; i < 8; i++) { const ag = i * Math.PI / 4, rd = i % 2 ? r * 0.36 : r; i ? ctx.lineTo(x + Math.cos(ag) * rd, y + Math.sin(ag) * rd) : ctx.moveTo(x + Math.cos(ag) * rd, y + Math.sin(ag) * rd); }
+  ctx.closePath(); ctx.fill(); ctx.restore();
+};
+const drawHeart = (x, y, r, col, a = 1) => {
+  ctx.save(); ctx.globalAlpha = a; ctx.translate(x, y); ctx.fillStyle = col; ctx.beginPath();
+  ctx.moveTo(0, r * 0.7); ctx.bezierCurveTo(-r * 1.2, -r * 0.1, -r * 0.8, -r * 1.1, 0, -r * 0.35);
+  ctx.bezierCurveTo(r * 0.8, -r * 1.1, r * 1.2, -r * 0.1, 0, r * 0.7); ctx.fill(); ctx.restore();
+};
+
+function drawAnimal(animal, x, y, r, happy, blink) {
+  ctx.save(); ctx.translate(x, y);
+  const ew = Math.sin(worldT * 4.5 + x) * 0.08 + (happy ? Math.sin(worldT * 16) * 0.14 : 0);
+  const headCols = { rabbit:'#fff7fa', bear:'#c68b59', cat:'#ffd6a5', frog:'#80ed99', panda:'#fff', fox:'#ff924c', chick:'#ffe066', elephant:'#bde0fe' };
+  if (animal === 'rabbit') {
+    for (const s of [-1, 1]) { ctx.save(); ctx.translate(s*r*0.36,-r*0.65); ctx.rotate(s*(0.14+ew)); ell(0,-r*0.5,r*0.25,r*0.68,'#fff7fa'); ell(0,-r*0.45,r*0.12,r*0.45,'#ffb3c6'); ctx.restore(); }
+  } else if (animal === 'bear' || animal === 'panda' || animal === 'frog') {
+    const ec = animal === 'bear' ? '#c68b59' : (animal === 'panda' ? '#3c3c4c' : '#80ed99');
+    const ox = animal === 'frog' ? 0.56 : 0.72, oy = animal === 'bear' ? -0.65 : -0.7;
+    for (const s of [-1, 1]) { circ(s*r*ox, r*oy, r*0.35, ec); if (animal === 'bear') circ(s*r*ox, r*oy, r*0.17, '#f3d5b5'); }
+  } else if (animal === 'cat' || animal === 'fox') {
+    const outC = headCols[animal], inC = animal === 'cat' ? '#ffadad' : '#fff1e6';
+    for (const s of [-1, 1]) {
+      ctx.fillStyle = outC; ctx.beginPath(); ctx.moveTo(s*r*0.18,-r*0.65); ctx.lineTo(s*r*0.88,-r*1.2); ctx.lineTo(s*r*0.92,-r*0.18); ctx.fill();
+      ctx.fillStyle = inC; ctx.beginPath(); ctx.moveTo(s*r*0.33,-r*0.6); ctx.lineTo(s*r*0.76,-r*0.98); ctx.lineTo(s*r*0.76,-r*0.32); ctx.fill();
+    }
+  } else if (animal === 'chick') {
+    ell(-r*0.12,-r*1.05,r*0.16,r*0.32,'#ffe066',-0.3+ew); ell(r*0.15,-r*1.02,r*0.14,r*0.28,'#ffe066',0.35+ew);
+  } else {
+    for (const s of [-1, 1]) { ctx.save(); ctx.translate(s*r*0.85,-r*0.05); ctx.rotate(s*ew*1.4); ell(0,0,r*0.45,r*0.62,'#a2d2ff'); ell(0,0,r*0.26,r*0.4,'#ffc8dd'); ctx.restore(); }
+  }
+  circ(0, 0, r, headCols[animal]);
+  if (animal === 'bear') ell(0, r*0.26, r*0.42, r*0.32, '#f3d5b5');
+  if (animal === 'fox') { circ(-r*0.42, r*0.35, r*0.46, '#fff5eb'); circ(r*0.42, r*0.35, r*0.46, '#fff5eb'); }
+  if (animal === 'panda') { ell(-r*0.38,-r*0.06,r*0.26,r*0.22,'#3c3c4c',-0.25); ell(r*0.38,-r*0.06,r*0.26,r*0.22,'#3c3c4c',0.25); }
+  circ(-r*0.56, r*0.22, r*0.19, 'rgba(255,130,160,0.48)'); circ(r*0.56, r*0.22, r*0.19);
+  const ey = animal === 'frog' ? -r * 0.66 : -r * 0.08, ex = animal === 'frog' ? r * 0.54 : r * 0.37;
+  ctx.strokeStyle = '#3a2e39'; ctx.lineWidth = Math.max(1.4, r * 0.13); ctx.lineCap = 'round';
+  for (const s of [-1, 1]) {
+    if (happy) { ctx.beginPath(); ctx.arc(s*ex, ey+r*0.06, r*0.17, Math.PI*1.15, Math.PI*1.85); ctx.stroke(); }
+    else if (blink) { ctx.beginPath(); ctx.moveTo(s*ex-r*0.14, ey); ctx.lineTo(s*ex+r*0.14, ey); ctx.stroke(); }
+    else { circ(s*ex, ey, r*0.14, animal === 'panda' ? '#fff' : '#3a2e39'); circ(s*ex+r*0.04, ey-r*0.05, r*0.055, animal === 'panda' ? '#222' : '#fff'); }
+  }
+  if (animal === 'chick') {
+    ctx.fillStyle = '#ff9f1c'; ctx.beginPath(); ctx.moveTo(-r*0.2,r*0.12); ctx.lineTo(r*0.2,r*0.12); ctx.lineTo(0,r*0.42); ctx.closePath(); ctx.fill();
+  } else if (animal === 'elephant') {
+    ctx.strokeStyle = '#8ecae6'; ctx.lineWidth = r * 0.28; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(0,r*0.12); ctx.quadraticCurveTo(r*0.1,r*0.55,r*0.38,r*0.45+Math.sin(worldT*6)*r*0.1); ctx.stroke();
+  } else {
+    if (animal !== 'frog') ell(0, r*0.14, r*0.13, r*0.09, animal === 'rabbit' ? '#ff8fab' : '#4a3b47');
+    ctx.strokeStyle = '#4a3b47'; ctx.lineWidth = Math.max(1.2, r * 0.1);
+    ctx.beginPath(); ctx.arc(0, r*0.24, r*(happy ? 0.25 : 0.18), 0.15*Math.PI, 0.85*Math.PI); ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// --- World Drawing ---
+function drawWorldBackdrop() {
+  ctx.fillStyle = '#b4e88e'; ctx.fillRect(-900, 140, 3100, 1400);
+  ctx.save(); ctx.translate(110, 48);
+  const rg = ctx.createRadialGradient(0, 0, 18, 0, 0, 120);
+  rg.addColorStop(0, 'rgba(255,244,160,0.95)'); rg.addColorStop(0.4, 'rgba(255,232,120,0.35)'); rg.addColorStop(1, 'rgba(255,232,120,0)');
+  circ(0, 0, 120, rg);
+  ctx.rotate(worldT * 0.18); ctx.fillStyle = 'rgba(255,234,130,0.55)';
+  for (let i = 0; i < 10; i++) { ctx.rotate(Math.PI / 5); ctx.beginPath(); ctx.moveTo(-6,-42); ctx.lineTo(0,-68); ctx.lineTo(6,-42); ctx.fill(); }
+  circ(0, 0, 34, '#ffe066'); ctx.restore();
+
+  const rbA = Math.min(0.68, Math.max(0, (train.cars.length - 9) / 13) * 0.68);
+  if (rbA > 0.01) {
+    ctx.save(); ctx.globalAlpha = rbA * (0.9 + Math.sin(worldT * 2) * 0.1);
+    ['#ff8fab','#ffbe76','#fff07c','#7be0b5','#7cc6fe','#c7a4ff'].forEach((col, i) => {
+      ctx.strokeStyle = col; ctx.lineWidth = 14; ctx.beginPath(); ctx.arc(640, 290, 410 - i * 13, Math.PI * 1.08, Math.PI * 1.92); ctx.stroke();
+    });
+    ctx.restore();
+  }
+  [[220,195,360,130,'#a3df83'],[680,175,420,125,'#9ad97c'],[1110,200,360,135,'#a8e387'],[640,410,620,220,'#bceea0']].forEach(([x,y,rx,ry,c]) => ell(x, y, rx, ry, c));
+  for (const cl of clouds) {
+    ctx.save(); ctx.translate(cl.x, cl.y); ctx.scale(cl.sc, cl.sc);
+    ctx.fillStyle = 'rgba(255,255,255,0.88)'; ctx.beginPath(); ctx.arc(0,0,26,0,TAU); ctx.arc(24,-8,32,0,TAU); ctx.arc(54,0,24,0,TAU); ctx.arc(26,10,24,0,TAU); ctx.fill(); ctx.restore();
+  }
+}
+
+function drawRiverAndTown() {
+  ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.beginPath(); RIVER.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+  ctx.strokeStyle = '#efe2b6'; ctx.lineWidth = 76; ctx.stroke();
+  ctx.strokeStyle = '#73d2f6'; ctx.lineWidth = 60; ctx.stroke();
+  ctx.strokeStyle = 'rgba(180,242,255,0.55)'; ctx.lineWidth = 34; ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 3;
+  for (let i = 0; i < 12; i++) {
+    const p = sampleRiver(((i / 12) + worldT * 0.04) % 1), off = Math.sin(i * 3.1) * 14, sx = p.x - Math.sin(p.ang) * off, sy = p.y + Math.cos(p.ang) * off;
+    ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx + Math.cos(p.ang) * 18, sy + Math.sin(p.ang) * 18); ctx.stroke();
+  }
+  for (const lt of [0.33, 0.48, 0.56]) {
+    const p = sampleRiver(lt), lx = p.x + (lt === 0.48 ? 16 : -15), ly = p.y + Math.sin(worldT * 2 + lt * 10) * 2;
+    ctx.fillStyle = '#57cc99'; ctx.beginPath(); ctx.arc(lx, ly, 11, 0.3, 6.0); ctx.lineTo(lx, ly); ctx.fill();
+  }
+  for (const rp of riverPetals) { const p = sampleRiver(rp.t); ell(p.x + rp.off, p.y, 4.5, 2.8, rp.col, p.ang); }
+  for (const r of ripples) { ctx.strokeStyle = `rgba(255,255,255,${r.life * 0.72})`; ctx.lineWidth = 2; ctx.beginPath(); ctx.ellipse(r.x, r.y, r.r, r.r * 0.65, 0, 0, TAU); ctx.stroke(); }
+  const dp = sampleRiver(duck.t);
+  ctx.save(); ctx.translate(dp.x, dp.y + Math.sin(worldT * 4) * 2 - (duck.happy > 0 ? Math.abs(Math.sin(worldT * 14)) * 6 : 0));
+  ell(0, 2, 12, 8, '#ffe066'); circ(7 * duck.dir, -5, 6.5, '#ffe066');
+  ctx.fillStyle = '#ff9f1c'; ctx.beginPath(); ctx.moveTo(12*duck.dir,-6); ctx.lineTo(17*duck.dir,-4); ctx.lineTo(12*duck.dir,-2); ctx.fill();
+  circ(8.5 * duck.dir, -6.5, 1.3, '#333'); ctx.restore();
+
+  const cp = sampleTrack(CROSSING_S);
+  ctx.strokeStyle = '#ebd7b5'; ctx.lineWidth = 44; ctx.beginPath(); ctx.moveTo(760,412); ctx.quadraticCurveTo(840,480,cp.x+18,cp.y+150); ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,255,255,0.45)'; ctx.lineWidth = 3; ctx.setLineDash([12, 14]);
+  ctx.beginPath(); ctx.moveTo(768,420); ctx.quadraticCurveTo(840,480,cp.x+16,cp.y+135); ctx.stroke();
+  ctx.setLineDash([]); ctx.restore();
+
+  for (const [x, y, w, h, wall, roof, chim] of HOUSES) {
+    ctx.save(); ctx.translate(x, y);
+    ell(0, h*0.45, w*0.58, 9, 'rgba(60,100,50,0.14)');
+    if (chim) { ctx.fillStyle = '#d98c7a'; ctx.fillRect(w*0.16, -h*0.85, 11, 22); }
+    ctx.fillStyle = wall; rr(-w*0.5, -h*0.45, w, h*0.9, 8); ctx.fill();
+    ctx.fillStyle = roof; ctx.beginPath(); ctx.moveTo(-w*0.62,-h*0.4); ctx.lineTo(0,-h*1.05); ctx.lineTo(w*0.62,-h*0.4); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#c68b59'; rr(-8, 0, 16, h*0.45, 6); ctx.fill();
+    ctx.fillStyle = '#fff3b0'; rr(-w*0.36,-h*0.25,13,13,4); ctx.fill(); rr(w*0.36-13,-h*0.25,13,13,4); ctx.fill(); ctx.restore();
+  }
+  for (const tr of TREES) {
+    const sw = Math.sin(worldT * 1.8 + tr.ph) * 3.5;
+    ctx.save(); ctx.translate(tr.x, tr.y); ctx.scale(tr.sc, tr.sc);
+    ell(0, 8, 22, 8, 'rgba(50,90,40,0.16)'); ctx.fillStyle = '#a47148'; rr(-5, -18, 10, 26, 4); ctx.fill();
+    ctx.fillStyle = tr.col; ctx.beginPath(); ctx.arc(sw,-28,22,0,TAU); ctx.arc(-14+sw*0.8,-18,16,0,TAU); ctx.arc(14+sw*0.8,-18,16,0,TAU); ctx.fill();
+    circ(-6 + sw, -34, 8, 'rgba(255,255,255,0.22)'); ctx.restore();
+  }
+  for (const f of flowers) {
+    const sw = Math.sin(worldT * 2.6 + f.ph) * 2.2;
+    ctx.save(); ctx.translate(f.x, f.y); ctx.scale(f.sc, f.sc);
+    ctx.strokeStyle = '#52b788'; ctx.lineWidth = 2.2; ctx.beginPath(); ctx.moveTo(0, 4); ctx.quadraticCurveTo(sw*0.5, -2, sw, -8); ctx.stroke();
+    ctx.translate(sw, -9); ctx.fillStyle = f.col;
+    for (let i = 0; i < 5; i++) circ(Math.cos(i * 1.2566) * 4.5, Math.sin(i * 1.2566) * 4.5, 3.6);
+    circ(0, 0, 3.2, '#ffe066'); ctx.restore();
+  }
+}
+
+function drawTrackStationsAndCrowd() {
+  for (const bs of [BRIDGE1_S, BRIDGE2_S]) {
+    const p = sampleTrack(bs);
+    ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.ang);
+    ctx.fillStyle = '#c08552'; rr(-52, -23, 104, 46, 6); ctx.fill();
+    ctx.fillStyle = '#8c5830'; for (let x = -44; x <= 44; x += 14) ctx.fillRect(x - 2, -24, 4, 48);
+    ctx.strokeStyle = '#e6b88a'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(-50,-21); ctx.lineTo(50,-21); ctx.moveTo(-50,21); ctx.lineTo(50,21); ctx.stroke(); ctx.restore();
+  }
+  ctx.save(); ctx.beginPath(); TRACK.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.closePath();
+  ctx.strokeStyle = 'rgba(222,208,180,0.9)'; ctx.lineWidth = 32; ctx.stroke();
+  ctx.strokeStyle = '#9c6644'; ctx.lineWidth = 4.2; ctx.lineCap = 'round';
+  for (let s = 0; s < TRACK_LEN; s += 16) { const p = sampleTrack(s), nx = -Math.sin(p.ang)*12, ny = Math.cos(p.ang)*12; ctx.beginPath(); ctx.moveTo(p.x-nx,p.y-ny); ctx.lineTo(p.x+nx,p.y+ny); ctx.stroke(); }
+  for (const off of [-8.5, 8.5]) {
+    ctx.beginPath(); TRACK.forEach((p, i) => { const x = p.x - Math.sin(p.ang)*off, y = p.y + Math.cos(p.ang)*off; i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }); ctx.closePath();
+    ctx.strokeStyle = '#7d8a99'; ctx.lineWidth = 3.2; ctx.stroke(); ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 1.2; ctx.stroke();
+  }
+  ctx.restore();
+
+  const st = sampleTrack(STATION_S);
+  ctx.save(); ctx.translate(st.x, st.y + 42);
+  ctx.fillStyle = 'rgba(60,90,40,0.16)'; rr(-78,12,156,22,11); ctx.fill();
+  ctx.fillStyle = '#fff5e4'; rr(-74,-18,148,36,10); ctx.fill();
+  ctx.strokeStyle = '#f4d58d'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(-68,-14); ctx.lineTo(68,-14); ctx.stroke();
+  for (let i = 0; i < 6; i++) { ctx.fillStyle = i % 2 ? '#fff' : '#ff758f'; rr(-66 + i * 22, -32, 22, 18, 5); ctx.fill(); }
+  circ(0, -34, 11, '#fff'); ctx.strokeStyle = '#ff758f'; ctx.lineWidth = 2.5; ctx.stroke();
+  ctx.strokeStyle = '#4a3b47'; ctx.lineWidth = 1.8; ctx.beginPath(); ctx.moveTo(0,-34); ctx.lineTo(Math.cos(worldT*0.5)*6,-34+Math.sin(worldT*0.5)*6); ctx.moveTo(0,-34); ctx.lineTo(0,-39); ctx.stroke(); ctx.restore();
+
+  const fl = sampleTrack(FLOWER_S);
+  ctx.save(); ctx.translate(fl.x, fl.y - 42); ctx.fillStyle = '#fff3c4'; rr(-42,-10,84,20,8); ctx.fill();
+  for (let i = 0; i < 4; i++) { ctx.fillStyle = i % 2 ? '#fff' : '#7cc6fe'; rr(-38 + i * 19, -22, 19, 14, 4); ctx.fill(); }
+  ctx.restore();
+
+  for (const an of spectators) {
+    const col = CARS[an.a].body, wv = an.wave > 0 ? Math.sin(worldT * 14 + an.x) * 0.7 : Math.sin(worldT * 2.4 + an.x) * 0.12;
+    ctx.save(); ctx.translate(an.x, an.y + an.jy); ctx.scale(an.pop, an.pop * (1 + Math.sin(worldT * 3.2 + an.y) * 0.04));
+    ell(0, 12 - an.jy, 13, 5, 'rgba(40,80,30,0.18)'); ell(0, 2, 11, 12, col);
+    ctx.strokeStyle = col; ctx.lineWidth = 4.5; ctx.lineCap = 'round';
+    for (const s of [-1, 1]) {
+      ctx.save(); ctx.translate(s * 9, -2); ctx.rotate(s * (-0.5 - wv * (s === 1 ? 1.2 : 0.7)));
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(s * 9, -7); ctx.stroke();
+      if (s === 1 && an.f) {
+        ctx.strokeStyle = '#a47148'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(8,-7); ctx.lineTo(13,-24); ctx.stroke();
+        ctx.fillStyle = CARS[(an.a + 2) % CARS.length].roof; ctx.beginPath(); ctx.moveTo(13,-24); ctx.lineTo(26,-19+Math.sin(worldT*10)*2); ctx.lineTo(12,-14); ctx.fill();
+      }
+      ctx.restore();
+    }
+    drawAnimal(CARS[an.a].animal, 0, -13, 11, an.happy > 0 || an.wave > 0, an.blink < 0); ctx.restore();
+  }
+}
+
+function drawCar(c, sc, preview = false) {
+  const type = CARS[c.typeIdx], w = 68 * sc, h = 42 * sc;
+  ctx.save(); ctx.scale(c.pop, c.pop);
+  if (!preview) { ctx.fillStyle = 'rgba(40,55,40,0.22)'; rr(-w*0.48, h*0.32, w*0.96, 12*sc, 6*sc); ctx.fill(); }
+  for (const wx of [-w * 0.3, w * 0.3]) {
+    ctx.save(); ctx.translate(wx, h * 0.42); ctx.rotate(train.wheel);
+    circ(0, 0, 8.5 * sc, '#495057'); circ(0, 0, 4 * sc, '#ffd166');
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.6 * sc; ctx.beginPath(); ctx.moveTo(-5*sc,0); ctx.lineTo(5*sc,0); ctx.stroke(); ctx.restore();
+  }
+  ctx.fillStyle = type.body; rr(-w*0.5, -h*0.5, w, h, 10*sc); ctx.fill();
+  ctx.save(); rr(-w*0.5, -h*0.5, w, h, 10*sc); ctx.clip(); ctx.fillStyle = type.trim;
+  if (type.pat === 'dots' || type.pat === 'bubbles') for (let x = -w*0.4; x <= w*0.4; x += 15*sc) circ(x, h*0.3, 4.2*sc);
+  else if (type.pat === 'stripes') { ctx.fillRect(-w*0.5, h*0.18, w, 6*sc); ctx.fillStyle = type.roof; ctx.fillRect(-w*0.5, h*0.34, w, 4*sc); }
+  else if (type.pat === 'wave') { ctx.beginPath(); ctx.moveTo(-w*0.5, h*0.5); for (let x = -w*0.5; x <= w*0.5+8*sc; x += 12*sc) ctx.quadraticCurveTo(x+6*sc, h*0.12, x+12*sc, h*0.34); ctx.lineTo(w*0.5, h*0.5); ctx.fill(); }
+  else if (type.pat === 'stars') for (let x = -w*0.32; x <= w*0.32; x += 22*sc) drawStar(x, h*0.3, 5.5*sc, type.trim);
+  else if (type.pat === 'diamond') for (let x = -w*0.36; x <= w*0.36; x += 16*sc) { ctx.beginPath(); ctx.moveTo(x,h*0.16); ctx.lineTo(x+5*sc,h*0.3); ctx.lineTo(x,h*0.44); ctx.lineTo(x-5*sc,h*0.3); ctx.fill(); }
+  else if (type.pat === 'scallop') for (let x = -w*0.45; x <= w*0.45; x += 14*sc) { ctx.beginPath(); ctx.arc(x, h*0.34, 7*sc, Math.PI, 0); ctx.fill(); }
+  else for (let x = -w*0.3; x <= w*0.3; x += 22*sc) drawHeart(x, h*0.32, 5*sc, type.trim);
+  ctx.restore();
+
+  ctx.fillStyle = type.roof; rr(-w*0.53, -h*0.58, w*1.06, 11*sc, 6*sc); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.4)'; rr(-w*0.42, -h*0.53, w*0.84, 3.5*sc, 2*sc); ctx.fill();
+  const winW = w * 0.62, winH = h * 0.56, winY = -h * 0.33;
+  ctx.fillStyle = '#dff6ff'; rr(-winW*0.5, winY, winW, winH, 7*sc); ctx.fill();
+  ctx.save(); rr(-winW*0.5, winY - 4*sc, winW, winH + 4*sc, 7*sc); ctx.clip();
+  const bob = Math.sin(worldT * 5 + c.typeIdx) * 1.8 * sc - (c.happy > 0 ? Math.abs(Math.sin(worldT * 15)) * 4 * sc : 0);
+  drawAnimal(type.animal, 0, winY + winH * 0.66 + bob, 13.5 * sc, c.happy > 0 || c.wave > 0, c.blink < 0);
+  if (c.wave > 0 || preview) circ(winW * 0.32, winY + winH * 0.72 + Math.sin(worldT * 14) * 4 * sc, 4.2 * sc, '#fff8f0');
+  ctx.restore();
+  ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 2.2 * sc; rr(-winW*0.5, winY, winW, winH, 7*sc); ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,255,255,0.45)'; ctx.lineWidth = 2.5 * sc; ctx.beginPath(); ctx.moveTo(-winW*0.34, winY+4*sc); ctx.lineTo(-winW*0.18, winY+winH-5*sc); ctx.stroke();
+  ctx.restore();
+}
+
+function drawLocomotive(c, sc) {
+  const w = 78 * sc, h = 46 * sc;
+  ctx.fillStyle = 'rgba(40,55,40,0.24)'; rr(-w*0.48, h*0.32, w*0.96, 13*sc, 6*sc); ctx.fill();
+  for (const wx of [-w * 0.3, 0, w * 0.3]) { ctx.save(); ctx.translate(wx, h*0.4); ctx.rotate(train.wheel); circ(0, 0, 9.5*sc, '#3d405b'); circ(0, 0, 4.5*sc, '#ffbe0b'); ctx.restore(); }
+  const rx = Math.cos(train.wheel) * 4 * sc, ry = Math.sin(train.wheel) * 4 * sc;
+  ctx.strokeStyle = '#ffd166'; ctx.lineWidth = 3 * sc; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(-w*0.3+rx, h*0.4+ry); ctx.lineTo(w*0.3+rx, h*0.4+ry); ctx.stroke();
+  ctx.fillStyle = '#ff595e'; rr(-w*0.48,-h*0.56,w*0.48,h*0.96,9*sc); ctx.fill();
+  ctx.fillStyle = '#ff4d6d'; rr(-w*0.05,-h*0.32,w*0.52,h*0.72,12*sc); ctx.fill();
+  ctx.fillStyle = '#ffd166'; ctx.fillRect(w*0.08,-h*0.32,6*sc,h*0.72); ctx.beginPath(); ctx.arc(w*0.11,-h*0.34,8*sc,Math.PI,0); ctx.fill();
+  ctx.fillStyle = '#3d405b'; rr(w*0.24,-h*0.66,12*sc,18*sc,3*sc); ctx.fill();
+  ctx.fillStyle = '#ffd166'; rr(w*0.21,-h*0.7,18*sc,6*sc,3*sc); ctx.fill(); rr(-w*0.52,-h*0.64,w*0.56,10*sc,5*sc); ctx.fill();
+  circ(w*0.48, -h*0.02, 7*sc, '#fff3b0');
+  ctx.fillStyle = 'rgba(255,243,176,0.3)'; ctx.beginPath(); ctx.moveTo(w*0.52,-h*0.08); ctx.lineTo(w*0.95,-h*0.38); ctx.lineTo(w*0.95,h*0.32); ctx.lineTo(w*0.52,h*0.06); ctx.fill();
+  ctx.fillStyle = '#dff6ff'; rr(-w*0.4,-h*0.42,w*0.32,h*0.48,6*sc); ctx.fill();
+  drawAnimal('bear', -w*0.24, -h*0.14, 10*sc, c.happy > 0 || train.cars.length >= 20, c.blink < 0);
+  ctx.fillStyle = '#4ea8de'; rr(-w*0.34,-h*0.4,15*sc,5*sc,2*sc); ctx.fill();
+}
+
+function drawTrainAndCrossing() {
+  const n = train.cars.length, sp = carSpacing(), sc = carScale();
+  const pts = train.cars.map((c, i) => ({ c, p: sampleTrack(train.headS - i * sp + c.sOff) }));
+  ctx.strokeStyle = '#e9b44c'; ctx.lineWidth = 5 * sc; ctx.lineCap = 'round';
+  for (let i = 0; i < n - 1; i++) {
+    const a = pts[i].p, b = pts[i+1].p;
+    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+    circ((a.x + b.x) * 0.5, (a.y + b.y) * 0.5, 4 * sc, '#6c584c');
+  }
+  for (let i = n - 1; i >= 0; i--) {
+    const { c, p } = pts[i], ang = p.ang + c.sway * 0.18, flip = Math.cos(ang) < 0, sq = 1 + c.bY * 0.004;
+    ctx.save(); ctx.translate(p.x, p.y + c.bY * 0.22);
+    ctx.rotate(flip ? ang + Math.PI : ang); if (flip) ctx.scale(-1, 1); ctx.scale(sq, 2 - sq);
+    if (c.isLoco) drawLocomotive(c, sc); else drawCar(c, sc);
+    ctx.restore();
+  }
+  const cp = sampleTrack(CROSSING_S);
+  for (const [ox, oy, dir] of [[-40, -24, 1], [44, 28, -1]]) {
+    ctx.save(); ctx.translate(cp.x + ox, cp.y + oy);
+    ctx.fillStyle = '#ffe066'; rr(-5,-46,10,50,3); ctx.fill();
+    ctx.fillStyle = '#3d405b'; for (let y = -40; y < 0; y += 12) ctx.fillRect(-5, y, 10, 5);
+    ctx.save(); ctx.translate(0, -14); ctx.scale(dir, 1); ctx.rotate(-1.35 + crossing.gate * 1.35);
+    ctx.fillStyle = '#ffe066'; rr(0,-4,48,8,3); ctx.fill();
+    ctx.fillStyle = '#3d405b'; for (let x = 8; x < 44; x += 12) ctx.fillRect(x, -4, 5, 8); ctx.restore();
+    ctx.lineCap = 'round';
+    for (const [col, lw] of [['#ffe066', 6], ['#3d405b', 2]]) { ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.beginPath(); ctx.moveTo(-11,-58); ctx.lineTo(11,-40); ctx.moveTo(11,-58); ctx.lineTo(-11,-40); ctx.stroke(); }
+    const lOn = crossing.active && Math.sin(crossing.lightT) >= 0;
+    for (const [lx, on] of [[-8, lOn], [8, crossing.active && !lOn]]) {
+      circ(lx, -28, 4.5, on ? '#ff4d6d' : '#7a3b45');
+      if (on) circ(lx, -28, 14, 'rgba(255,77,109,0.36)');
+    }
+    ctx.restore();
+  }
+}
+
+function drawWorldParticles() {
+  for (const p of steam) { ctx.save(); ctx.globalAlpha = Math.max(0, p.life * 0.62); circ(p.x, p.y, p.r, '#fff'); ctx.restore(); }
+  for (const d of drops) { ctx.save(); ctx.globalAlpha = Math.max(0, d.life * 0.85); circ(d.x, d.y, d.r, d.col); ctx.restore(); }
+  for (const p of petals) { ctx.save(); ctx.globalAlpha = Math.max(0, Math.min(1, p.life * 1.4)); ell(p.x, p.y, 5, 3, p.col, p.ang); ctx.restore(); }
+  for (const s of sparks) if (s.world) (s.heart ? drawHeart : drawStar)(s.x, s.y, s.r, s.col, Math.max(0, s.life));
+}
+
+function drawDockUI() {
+  const next = CARS[nextCarIdx], bob = Math.sin(dock.pulse) * 4, ring = (dock.pulse * 0.35) % 1;
+  for (const sw of swooshes) {
+    const t = sw.t, inv = 1 - t;
+    const x = inv*inv*sw.x0 + 2*inv*t*sw.cx + t*t*sw.x1, y = inv*inv*sw.y0 + 2*inv*t*sw.cy + t*t*sw.y1;
+    drawStar(x, y, 14 * (1 - t * 0.4), sw.col, 1 - t * 0.7); drawStar(x + 8, y - 6, 8, '#fff7cc', 1 - t);
+  }
+  ctx.save(); ctx.translate(dock.x, dock.y);
+  ctx.strokeStyle = `rgba(255,220,100,${(1 - ring) * 0.78})`; ctx.lineWidth = 5 * (1 - ring) + 2;
+  rr(-dock.w*(0.5+ring*0.14), -dock.h*(0.5+ring*0.18), dock.w*(1+ring*0.28), dock.h*(1+ring*0.36), 34); ctx.stroke();
+  ctx.scale(dock.sx, dock.sy);
+  ctx.fillStyle = 'rgba(55,80,55,0.22)'; rr(-dock.w*0.5, -dock.h*0.5+8, dock.w, dock.h, 30); ctx.fill();
+  const g = ctx.createLinearGradient(0, -dock.h*0.5, 0, dock.h*0.5);
+  g.addColorStop(0, '#fffdf5'); g.addColorStop(1, '#ffefc7');
+  ctx.fillStyle = g; rr(-dock.w*0.5, -dock.h*0.5, dock.w, dock.h, 28); ctx.fill();
+  ctx.strokeStyle = dock.glow > 0 ? '#ff8fab' : '#ffd166'; ctx.lineWidth = 5; rr(-dock.w*0.5, -dock.h*0.5, dock.w, dock.h, 28); ctx.stroke();
+  ctx.strokeStyle = '#c08552'; ctx.lineWidth = 5; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(-dock.w*0.36, dock.h*0.28); ctx.lineTo(dock.w*0.36, dock.h*0.28); ctx.stroke();
+  ctx.save(); ctx.translate(0, 2 + bob); drawCar({ typeIdx: nextCarIdx, happy: 1, wave: 1, blink: 1, pop: 1 }, 1.25, true); ctx.restore();
+  for (let i = 0; i < 3; i++) { const a = worldT * 1.4 + i * 2.094; drawStar(Math.cos(a) * dock.w * 0.52, Math.sin(a) * dock.h * 0.44, 6.5 + Math.sin(worldT * 5 + i) * 2, i ? next.tint : '#ffe066', 0.9); }
+  ctx.restore();
+  for (const s of sparks) if (!s.world) (s.heart ? drawHeart : drawStar)(s.x, s.y, s.r, s.col, Math.max(0, s.life));
+}
+
+// --- Main Loop ---
+let lastT = performance.now();
+function frame(now) {
+  update(Math.min(0.05, (now - lastT) / 1000)); lastT = now;
+  ctx.save(); ctx.scale(DPR, DPR);
+  const sky = ctx.createLinearGradient(0, 0, 0, H);
+  sky.addColorStop(0, '#9bd8ff'); sky.addColorStop(0.45, '#d6f2ff'); sky.addColorStop(0.55, '#b8e994'); sky.addColorStop(1, '#98dd82');
+  ctx.fillStyle = sky; ctx.fillRect(0, 0, W, H);
+  ctx.save();
+  const s = baseScale() * cam.zoom;
+  ctx.translate(W * 0.5, (H - 52) * 0.5); ctx.scale(s, s); ctx.translate(-cam.x, -cam.y);
+  drawWorldBackdrop(); drawRiverAndTown(); drawTrackStationsAndCrowd(); drawTrainAndCrossing(); drawWorldParticles();
+  ctx.restore();
+  drawDockUI();
+  ctx.restore();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
