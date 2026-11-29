@@ -104,10 +104,12 @@
 
   // ---------- できごと ----------
   const SCRIPT = [
-    [5, 'birds'], [14, 'flies'], [26, 'visitor:mallow'], [40, 'heat'], [55, 'wind'], [64, 'bake'],
-    [74, 'rain'], [108, 'visitor:choco'], [122, 'balloon'], [136, 'snow'], [168, 'shootingStar'],
-    [190, 'bloomWave'], [205, 'shootingStar'], [238, 'birds'], [250, 'visitor:cane'], [268, 'flies'], [280, 'visitor:heart'],
+    [5, 'birds'], [14, 'flies'], [40, 'heat'], [55, 'wind'], [64, 'bake'],
+    [74, 'rain'], [122, 'balloon'], [136, 'snow'], [168, 'shootingStar'],
+    [190, 'bloomWave'], [205, 'shootingStar'], [238, 'birds'], [268, 'flies'],
   ];
+  // 新しい材料はおよそ40秒ごとにお客さんが届けてくれる（最初は26秒）
+  W.unlockAt = 26;
   const RANDOM = [
     ['birds', 3], ['flies', 2], ['rain', 1.4], ['heat', 1.2], ['snow', 0.9], ['wind', 1.4], ['balloon', 1.2],
     ['visitor', 1.6], ['shootingStar', 2], ['shade', 1], ['bake', 1], ['bloomWave', 1], ['pupChase', 1],
@@ -120,7 +122,7 @@
       case 'snow': return W.snowT <= 0 && W.rainT <= 0;
       case 'heat': return day && W.rainT <= 0 && W.heatT <= 0;
       case 'shootingStar': return W.night > 0.6;
-      case 'visitor': return day && W.rain < 0.3;
+      case 'visitor': return day && W.rain < 0.5;
       case 'shade': return day && W.rainT <= 0;
       case 'bake': return N4.house.missingTiles().length > 0 || N4.house.damage() > 0.05;
       default: return true;
@@ -176,7 +178,7 @@
       case 'visitor': {
         let kind = arg;
         if (!kind) {
-          const locked = N4.ui.lockedKinds().filter((k) => k !== 'star');
+          const locked = N4.ui.lockedKinds().filter((k) => k !== 'star' || W.time > 200);
           kind = locked.length ? locked[0] : null;
         }
         if (kind && !N4.ui.isUnlocked(kind)) {
@@ -295,6 +297,10 @@
 
     // できごと（遊ぶほど早くすすむ）
     W.dirClock += dt * (1 + N4.clamp(W.actRate / 2, 0, 0.8));
+    if (W.dirClock >= W.unlockAt && N4.ui.lockedKinds().length) {
+      if (canRun('visitor') && !N4.creatures.visitors.length && runEvent('visitor')) W.unlockAt = W.dirClock + 40;
+      else W.unlockAt = W.dirClock + 3;
+    }
     if (W.nextIdx < SCRIPT.length) {
       if (W.dirClock >= SCRIPT[W.nextIdx][0]) {
         if (runEvent(SCRIPT[W.nextIdx][1]) || W.dirClock > SCRIPT[W.nextIdx][0] + 25) W.nextIdx++;

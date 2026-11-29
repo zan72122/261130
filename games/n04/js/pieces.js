@@ -416,7 +416,7 @@
     if (a < 0.01) return;
     x.fillStyle = `rgba(60,70,30,${a})`;
     x.beginPath();
-    x.ellipse(p.x + sh.dx * 6, p.y + 2, p.r * k * (0.9 - p.z / 1200), p.r * k * 0.28, 0, 0, TAU);
+    x.ellipse(p.x + sh.dx * 6, p.y + 2, M.max(1, p.r * k * (0.9 - p.z / 1200)), p.r * k * 0.28, 0, 0, TAU);
     x.fill();
   };
   P.drawPiece = function (x, p) {

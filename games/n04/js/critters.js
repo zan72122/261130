@@ -745,7 +745,7 @@
         case 'in': {
           const tgt = this.gift.unlock ? N4.ui.slotPos(this.gift.unlock) : [N4.house.C.x - 200 + M.random() * 10, 1010];
           const tx = this.gift.unlock ? tgt[0] - 10 : tgt[0], ty = this.gift.unlock ? N4.ui.box.y - 26 : tgt[1];
-          if (this.walk(tx, ty, dt, 110)) { this.stage = 'give'; this.t = 0; this.vz = 260; }
+          if (this.walk(tx, ty, dt, 110) || this.t > 14) { this.stage = 'give'; this.t = 0; this.vz = 260; }
           break;
         }
         case 'give':
@@ -765,9 +765,10 @@
             N4.fx.emote('heart', this.x, this.y - 100 * this.k, { s: 9 });
             N4.audio.critter(this.x);
           }
-          if (this.t > 1.8) { this.stage = 'visit'; this.t = 0; this.tx = 600 + M.random() * 700; this.ty = N4.house.baselineY(this.tx) + 60 + M.random() * 100; }
+          if (this.t > 1.8) { this.stage = 'visit'; this.t = 0; this.tx = 520 + M.random() * 560; this.ty = M.min(N4.house.baselineY(this.tx) + 60 + M.random() * 100, N4.ui.box.y - 40); }
           break;
         case 'visit':
+          if (this.t > 14) { this.stage = 'out'; this.t = 0; break; }
           if (this.walk(this.tx, this.ty, dt, 90)) {
             this.moving = false;
             // くずをひとつ食べる

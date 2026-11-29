@@ -31,7 +31,7 @@
           lp.type = 'lowpass';
           lp.frequency.value = 7000; // 鋭い音を避ける
           this.master = this.ctx.createGain();
-          this.master.gain.value = 0.55;
+          this.master.gain.value = 1.5;
           this.master.connect(lp);
           lp.connect(comp);
           comp.connect(this.ctx.destination);
@@ -188,7 +188,7 @@
     squish(x) {
       if (!this.can('squish', 60)) return;
       const t = this.ctx.currentTime, out = this.pan(x);
-      this.noise(t, 0.12, 'bandpass', 700, 2.5, 0.12, 0.01, out, 1400);
+      this.noise(t, 0.12, 'bandpass', 700, 2.5, 0.18, 0.01, out, 1400);
       this.tone('sine', 300, 520, t, 0.01, 0.05, 0.1, out);
     },
     poof(x) {
@@ -201,7 +201,7 @@
       if (!this.can('plip', 70)) return;
       const t = this.ctx.currentTime;
       const f = 700 * (pitch || 1) * (0.9 + M.random() * 0.3);
-      this.tone('sine', f, f * 2.1, t, 0.003, 0.06, 0.08, this.pan(x), 0.05);
+      this.tone('sine', f, f * 2.1, t, 0.003, 0.09, 0.08, this.pan(x), 0.05);
     },
     blop(x) {
       if (!this.can('blop', 120)) return;
@@ -218,7 +218,7 @@
     tick(x, mat) {
       if (!this.can('tick', 35)) return;
       const t = this.ctx.currentTime, out = this.pan(x);
-      if (mat === 'candy') this.tone('sine', 1800 + M.random() * 600, 0, t, 0.002, 0.03, 0.12, out);
+      if (mat === 'candy') this.tone('sine', 1500 + M.random() * 500, 0, t, 0.002, 0.06, 0.12, out);
       else if (mat === 'soft') this.noise(t, 0.05, 'lowpass', 400, 1, 0.08, 0.004, out);
       else this.tone('triangle', 500 + M.random() * 300, 300, t, 0.002, 0.05, 0.05, out);
     },

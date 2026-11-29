@@ -690,7 +690,7 @@
     if (W.heat > 0.55) d.melt = M.min(1, d.melt + (W.heat - 0.5) * dt * 0.05);
     if (d.melt > 0.15 && M.random() < dt * d.melt * 0.8 * W.heat) {
       const u = d.u0 + 10 + M.random() * (d.u1 - d.u0 - 20) * M.cos(d.open * 1.4);
-      addHead(H.faces.F, u, -4 - M.random() * 30, 0.8, 'choco');
+      addHead(H.faces.F, u, -4 - M.random() * 30, 0.8, 'choco', null, true);
     }
     // 軒のチョコ
     const heat = W.heat;
@@ -706,7 +706,7 @@
   function meltDrip(p, dt, f) {
     if (p.kind !== 'choco' || p.melt < 0.3) return;
     if (M.random() < dt * p.melt * 0.6) {
-      if (f) addHead(f, p.fx + (M.random() - 0.5) * p.r, p.fy + p.r * 0.6, 0.7 + p.melt * 0.4, 'choco');
+      if (f) addHead(f, p.fx + (M.random() - 0.5) * p.r, p.fy + p.r * 0.6, 0.7 + p.melt * 0.4, 'choco', null, true);
       else {
         const loc = [p.lx, p.ly];
         dripFromRoofPoint(loc[0], 'choco', 0.8);
@@ -740,9 +740,9 @@
   H.dripFromRoofPoint = dripFromRoofPoint;
 
   const DRIP_COL = { choco: ['#6b3d21', '#93603c', 0.92], sugar: ['#ffffff', '#ffffff', 0.25] };
-  function addHead(f, fx, fy, vol, kind, color) {
+  function addHead(f, fx, fy, vol, kind, color, heavy) {
     if (f.heads.length > 40) return;
-    f.heads.push({ fx, fy, vol, kind, color: color || null, sp: 0, wob: M.random() * TAU });
+    f.heads.push({ fx, fy, vol, kind, color: color || null, sp: 0, wob: M.random() * TAU, heavy: !!heavy || (vol > 1.05) });
   }
   H.addHead = addHead;
   function updateHeads(f, dt) {
@@ -779,7 +779,7 @@
       x.globalAlpha = 1;
       h.fx = nx;
       h.fy = ny;
-      h.vol -= dt * (h.kind === 'choco' ? 0.05 + (1 - N4.world.heat) * 0.06 : 0.1);
+      h.vol -= dt * (h.kind === 'choco' ? 0.22 + (1 - N4.world.heat) * 0.25 : 0.24) / (h.heavy ? 4 : 1);
       if (h.fy >= -3) {
         // 地面へ
         const loc = f.toLocal(h.fx, 0);
