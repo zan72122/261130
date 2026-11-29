@@ -17,6 +17,7 @@
   A.init = function () {
     if (ctx) { if (ctx.state !== 'running') ctx.resume(); return; }
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) { }
     try { ctx = A.ctx = new AC(); } catch (e) { return; }
     master = ctx.createGain(); master.gain.value = 0.6;
     const comp = ctx.createDynamicsCompressor();
@@ -120,8 +121,10 @@
     const o = osc('sine', 160, t, 0.1, g2); o.frequency.exponentialRampToValueAtTime(70, t + 0.08);
   };
   // frog voice: mood = happy | sing | grumpy | surprised | sad | sleepy | cheer
+  let lastCroak = 0, lastPeep = 0;
   A.croak = function (midi, mood, pan, prio) {
     note('croak', mood); if (!ok(prio)) return;
+    if (!prio && ctx.currentTime - lastCroak < 0.22) return; lastCroak = ctx.currentTime;
     const t = ctx.currentTime;
     const f = mtof(midi || 50);
     const pulses = mood === 'grumpy' ? 1 : mood === 'sing' ? 1 : mood === 'sad' ? 2 : mood === 'cheer' ? 3 : mood === 'sleepy' ? 1 : 2;
@@ -151,6 +154,7 @@
   };
   A.peep = function (vel, pitch, pan) {
     note('peep'); if (!ok()) return;
+    if (ctx.currentTime - lastPeep < 0.1) return; lastPeep = ctx.currentTime;
     const t = ctx.currentTime, f = 1250 * (pitch || 1); voice(0.12);
     const g = ctx.createGain(); g.connect(panNode(pan)); env(g, t, 0.045 * (vel || 1), 0.01, 0.1);
     const o = osc('sine', f, t, 0.11, g); o.frequency.exponentialRampToValueAtTime(f * 1.35, t + 0.05); o.frequency.exponentialRampToValueAtTime(f * 1.1, t + 0.1);
