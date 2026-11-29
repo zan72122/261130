@@ -68,9 +68,23 @@
 
   A.resume = function () {
     if (!A.enabled) return;
+    var fresh = !ctx;
     if (!ctx) A.init();
-    if (ctx && ctx.state !== 'running') { try { ctx.resume(); } catch (e) {} }
+    if (!ctx) return;
+    if (ctx.state !== 'running') { try { ctx.resume(); } catch (e) {} }
+    if (fresh || !A.unlocked) {
+      // iOS: play a tiny silent buffer inside the first touch to unlock output
+      try {
+        var b = ctx.createBuffer(1, 1, 22050), src = ctx.createBufferSource();
+        src.buffer = b;
+        src.connect(ctx.destination);
+        src.start(0);
+        A.unlocked = true;
+      } catch (e) {}
+    }
   };
+
+  A.suspend = function () { if (ctx && ctx.state === 'running') { try { ctx.suspend(); } catch (e) {} } };
 
   function ok(name, ms) {
     if (!ctx || !A.ready || ctx.state !== 'running') return false;

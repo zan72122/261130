@@ -195,6 +195,21 @@
       };
       return;
     }
+    // tidy up: fold long-dry laundry from a crowded line into the shelves
+    var dry = W.foldCandidate();
+    if (dry && m.perch === 'floor' && Math.random() < 0.6) {
+      var hp = W.hangPos(dry);
+      dry.reserved = true;
+      walkTo(m, U.clamp(hp.x, 90, L.W - 120), L.walkY);
+      m.onArrive = function () {
+        dry.reserved = false;
+        if (dry.place !== 'rope') return;
+        m.emo = 'wave'; m.emoT = 1.2; m.lookX = hp.x; m.lookY = hp.y;
+        var p = W.putAway(dry);
+        if (p) { F.burst('spark', m.x, m.y - 150, 6, 70, { max: 0.8, size: 9 }); A.sparkle(W.pan(m.x)); W.later(1.4, function () { C.feel(m, 'proud', 1.4); }); }
+      };
+      return;
+    }
     // sweep if messy
     var mess = W.messAmount();
     if (mess > 1 && Math.random() < 0.55 && m.perch === 'floor') {

@@ -40,7 +40,7 @@
     ['touchstart', 'touchmove', 'gesturestart', 'contextmenu', 'dblclick'].forEach(function (ev) {
       document.addEventListener(ev, function (e) { if (e.cancelable) e.preventDefault(); }, { passive: false });
     });
-    document.addEventListener('visibilitychange', function () { if (!document.hidden) last = 0; });
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) { last = 0; A.resume(); } else A.suspend(); });
     started = true;
     document.body.classList.add('ready');
     requestAnimationFrame(loop);
@@ -171,8 +171,14 @@
     last = now;
     if (document.hidden) return;
     var t0 = performance.now();
-    step(dt);
-    render(dt);
+    try {
+      step(dt);
+      render(dt);
+    } catch (err) {
+      // never let one bad frame freeze the world
+      W.errors = (W.errors || 0) + 1;
+      if (W.errors < 4) console.error(err);
+    }
     adaptQuality(performance.now() - t0, dt);
   }
   function step(dt) {
@@ -219,7 +225,7 @@
     return {
       omega: M.omega, angle: M.angle, time: W.t, magic: W.magic, foam: Math.min(1.1, M.foam), spin: U.clamp(Math.abs(M.omega) / 3, 0, 1.5),
       glow: M.glow * 0.6 + (M.state === 'done' ? 0.2 + 0.15 * Math.sin(W.t * 3) : 0),
-      amb: [1, 1, 1], tint: U.ryb2rgb(M.dye.ryb), tintA: Math.min(0.9, M.dye.amt * 0.8),
+      amb: [1, 1, 1], tint: W.vividDye(), tintA: Math.min(0.9, M.dye.amt * 0.8),
       rainbow: (M.famCount >= 4 && spin ? 1 : 0) + W.dir.rainbow * 0.4, sparkle: Math.min(1, W.magic * 0.6 + (M.add.crystal ? 0.5 : 0)),
       splats: M.splats, stirs: M.stirs, decayP: 0.1, mul: 1, shakeX: W.shake.x, shakeY: W.shake.y
     };
@@ -785,12 +791,13 @@
       g.globalAlpha = 1;
     }
     // rainbow beam
-    if (D.rainbow > 0.05) {
+    var rbI = D.rainbow * (1 - W.night * 0.9);
+    if (rbI > 0.05) {
       var hues = [0, 0.08, 0.16, 0.33, 0.55, 0.75];
       for (var h = 0; h < 6; h++) {
         var gr2 = g.createLinearGradient(L.win.x1, 200, 900, 1000);
         var cc = U.hsl(hues[h], 0.9, 0.6);
-        gr2.addColorStop(0, U.css(cc, 0.12 * D.rainbow));
+        gr2.addColorStop(0, U.css(cc, 0.12 * rbI));
         gr2.addColorStop(1, U.css(cc, 0));
         g.fillStyle = gr2;
         g.beginPath();
@@ -954,7 +961,7 @@
     for (i = 0; i < W.visitors.length; i++) { var v = W.visitors[i]; if (v.kind === 'bird' && U.dist(x, y, v.x, v.y - 14) < 42) return { type: 'visitor', v: v }; }
     // mouse
     var m = W.mouse;
-    if (Math.abs(x - m.x) < 44 && y > m.y - 150 - m.P.lift && y < m.y + 6) return { type: 'mouse' };
+    if (Math.abs(x - m.x) < 52 && y > m.y - 180 - m.P.lift * 1.24 && y < m.y + 6) return { type: 'mouse' };
     // cat/frog
     for (i = 0; i < W.visitors.length; i++) {
       var v2 = W.visitors[i];
@@ -1055,7 +1062,8 @@
     else if (ptr.add) { ptr.add.x = p.x + ptr.add.offX; ptr.add.y = p.y + ptr.add.offY; }
     else if (ptr.hit.type === 'mouse' && ptr.moved) {
       var m = W.mouse;
-      if (m.act !== 'dragged') {
+      if (m.act !== 'dragged' || m.riding) {
+        if (m.riding) { var rb = m.riding; m.riding = null; rb.rider = null; F.popBubble(rb); }
         if (m.carry) { var c = m.carry; m.carry = null; c.reserved = false; W.toFloor(c, c.x, c.y, 0); }
         if (m.broom) { m.broom = false; W.broomTaken = false; }
         m.act = 'dragged'; m.tx = null; m.onArrive = null; m.perch = 'held';
@@ -1294,8 +1302,9 @@
     var v = visitorAt(x, y);
     if (v) {
       var r = W.giveToVisitor(v, it);
-      if (r !== 'take') W.toFloor(it, x, y, -120);
-      return;
+      if (r === 'take') return;
+      // a bird on the line just reacts; the laundry still goes on the line
+      if (v.kind !== 'bird') { W.toFloor(it, x, y, -120); return; }
     }
     if (W.inMachine(x, y) && y > L.body.y0 + 10) { W.insert(it); return; }
     var rp = W.rope.pointAt(W.rope.uAtX(x));

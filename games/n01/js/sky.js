@@ -174,9 +174,9 @@
       }
     }
     // rainbow
-    if (env.rainbow > 0.01) {
+    if (env.rainbow * (1 - night * 0.85) > 0.01) {
       g.save();
-      g.globalAlpha = env.rainbow * 0.55;
+      g.globalAlpha = env.rainbow * 0.55 * (1 - night * 0.85);
       var cols = ['#ff6b6b', '#ffb35c', '#ffe66b', '#7ee081', '#6bc6ff', '#a98bff'];
       g.lineWidth = 7;
       for (var rb = 0; rb < cols.length; rb++) {

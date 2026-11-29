@@ -874,7 +874,7 @@
 
   function drawFloor(g, L, rnd) {
     var W = L.W, fy = L.floorY, H = L.H;
-    g.fillStyle = lgrad(g, 0, fy, 0, H, [[0, '#c48f5d'], [0.25, '#d9a46c'], [1, '#b47a4c']]);
+    g.fillStyle = lgrad(g, 0, fy, 0, H, [[0, '#cda172'], [0.25, '#e0b483'], [1, '#bb8c5e']]);
     g.fillRect(0, fy, W, H - fy);
     // light pool
     g.fillStyle = rgrad(g, L.mx - 40, 930, 10, 620, [[0, 'rgba(255,215,160,0.55)'], [0.5, 'rgba(255,200,140,0.2)'], [1, 'rgba(255,200,140,0)']]);

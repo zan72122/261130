@@ -32,13 +32,13 @@
     var b1 = L.basket1, b2 = L.basket2, lb = L.lbasket, s1 = L.shelf1;
     var Z = [];
     var st = { id: 'stack', form: 'folded', sc: 1, rect: [176, 600, 374, 806], slots: [] };
-    for (var i = 0; i < 4; i++) st.slots.push({ x: 282 + (i % 2 ? 3 : -2), y: 790 - 17 - i * 30, rot: 0 });
+    for (var i = 0; i < 5; i++) st.slots.push({ x: 282 + (i % 2 ? 3 : -2), y: 790 - 17 - i * 30, rot: 0 });
     Z.push(st);
     Z.push({ id: 'roll', form: 'rolled', sc: 0.95, rect: [s1.x0, s1.y - 120, s1.x0 + 225, s1.y + 12], slots: [{ x: s1.x0 + 72, y: s1.y - 22, rot: 0 }, { x: s1.x0 + 168, y: s1.y - 22, rot: 0 }, { x: s1.x0 + 120, y: s1.y - 64, rot: 0 }] });
     Z.push({ id: 'b1', form: 'open', sc: 0.66, occl: 'b1', rect: [b1.x - b1.w / 2 - 14, b1.y - b1.h - 90, b1.x + b1.w / 2 + 14, b1.y + 6], slots: [{ x: b1.x - 42, y: b1.y - b1.h - 6, rot: -0.35 }, { x: b1.x + 2, y: b1.y - b1.h - 14, rot: 0.06 }, { x: b1.x + 44, y: b1.y - b1.h - 4, rot: 0.4 }] });
     Z.push({ id: 'b2', form: 'open', sc: 0.66, occl: 'b2', rect: [b2.x - b2.w / 2 - 14, b2.y - b2.h - 90, b2.x + b2.w / 2 + 14, b2.y + 6], slots: [{ x: b2.x - 42, y: b2.y - b2.h - 6, rot: -0.3 }, { x: b2.x + 2, y: b2.y - b2.h - 14, rot: 0.08 }, { x: b2.x + 44, y: b2.y - b2.h - 4, rot: 0.38 }] });
-    Z.push({ id: 'lb', form: 'open', sc: 0.74, occl: 'lb', rect: [lb.x - lb.w / 2 - 14, lb.y - lb.h - 110, lb.x + lb.w / 2 + 14, lb.y + 8], slots: [{ x: lb.x - 78, y: lb.y - lb.h - 2, rot: -0.25 }, { x: lb.x - 24, y: lb.y - lb.h - 14, rot: 0.05 }, { x: lb.x + 32, y: lb.y - lb.h - 10, rot: -0.08 }, { x: lb.x + 82, y: lb.y - lb.h - 2, rot: 0.3 }] });
-    Z.push({ id: 'rug', form: 'open', sc: 0.82, rect: [L.W - 400, 905, L.W - 20, 1000], slots: [{ x: L.W - 300, y: 952, rot: -0.05 }, { x: L.W - 175, y: 962, rot: 0.06 }] });
+    Z.push({ id: 'lb', form: 'open', sc: 0.74, occl: 'lb', rect: [lb.x - lb.w / 2 - 14, lb.y - lb.h - 110, lb.x + lb.w / 2 + 14, lb.y + 8], slots: [{ x: lb.x - 78, y: lb.y - lb.h - 2, rot: -0.25 }, { x: lb.x - 24, y: lb.y - lb.h - 14, rot: 0.05 }, { x: lb.x + 32, y: lb.y - lb.h - 10, rot: -0.08 }, { x: lb.x + 82, y: lb.y - lb.h - 2, rot: 0.3 }, { x: lb.x - 52, y: lb.y - lb.h - 30, rot: -0.15 }, { x: lb.x + 56, y: lb.y - lb.h - 30, rot: 0.18 }] });
+    Z.push({ id: 'rug', form: 'open', sc: 0.82, rect: [L.W - 400, 905, L.W - 20, 1000], slots: [{ x: L.W - 300, y: 952, rot: -0.05 }, { x: L.W - 175, y: 962, rot: 0.06 }, { x: L.W - 380, y: 975, rot: 0.1 }] });
     Z.push({ id: 'counter', form: 'open', sc: 0.66, rect: [300, 380, 412, 538], slots: [{ x: 382, y: 498, rot: 0 }] });
     return Z;
   }
@@ -554,6 +554,14 @@
     return fams[idx];
   }
   W.famOf = famOf;
+  // bright version of the water colour (for tinting)
+  W.vividDye = function () {
+    var wr = M.dye.ryb.slice(), mn = Math.min(wr[0], wr[1], wr[2]);
+    for (var q = 0; q < 3; q++) wr[q] = Math.max(0, wr[q] - mn * 0.95);
+    var mx = Math.max(wr[0], wr[1], wr[2]);
+    if (mx > 0.04) for (var q2 = 0; q2 < 3; q2++) wr[q2] = (wr[q2] / mx) * Math.min(1, 0.5 + mx * 0.6);
+    return U.ryb2rgb(wr);
+  };
   function washTick(dt) {
     var spinF = U.clamp((M.omega - 0.6) / 2.4, 0, 1);
     var n = M.contents.length;
@@ -585,19 +593,28 @@
     for (var f in M.fam) if (M.fam[f] > 0.12) famCount++;
     M.famCount = famCount;
     var waterStrength = Math.min(1, M.dye.amt * 1.3);
+    // the colour that soaks in is a clear, bright version of the water colour (never muddy)
+    var wr = M.dye.ryb.slice();
+    var wmn = Math.min(wr[0], wr[1], wr[2]);
+    for (var q = 0; q < 3; q++) wr[q] = Math.max(0, wr[q] - wmn * 0.95);
+    var wmx = Math.max(wr[0], wr[1], wr[2]);
+    if (wmx > 0.04) for (var q2 = 0; q2 < 3; q2++) wr[q2] = (wr[q2] / wmx) * Math.min(1, 0.5 + wmx * 0.6);
     for (var j = 0; j < n; j++) {
       var it2 = M.contents[j];
-      if (spinF < 0.2) continue;
+      if (spinF < 0.2 || wmx <= 0.04) continue;
       if (famCount >= 4) continue; // rainbow wash: no muddy mixing, handled at the end
       var ab = I.absorb(it2.c1) * waterStrength;
       var rate = dt * 0.18 * ab * spinF;
-      // do not pull an item toward its own colour
       for (var c = 0; c < 3; c++) {
         var before = it2.c1[c];
-        it2.c1[c] = U.lerp(it2.c1[c], M.dye.ryb[c], rate);
-        it2.dyeLeft += Math.abs(it2.c1[c] - before) * 0.4;
-        it2.c2[c] = U.lerp(it2.c2[c], M.dye.ryb[c], rate * 0.6);
+        it2.c1[c] = U.lerp(it2.c1[c], wr[c], rate);
+        it2.dyeLeft = Math.min(0.9, it2.dyeLeft + Math.abs(it2.c1[c] - before) * 0.3);
+        it2.c2[c] = U.lerp(it2.c2[c], wr[c], rate * 0.6);
       }
+      // keep blends clear: slowly remove the grey/brown part
+      var cm = Math.min(it2.c1[0], it2.c1[1], it2.c1[2]);
+      var cut = cm * Math.min(1, rate * 6) * 0.6;
+      for (var c2 = 0; c2 < 3; c2++) it2.c1[c2] -= cut;
     }
     // dye splats into the water (visual bleeding)
     if (spinF > 0.15) {
@@ -851,6 +868,7 @@
       if (it.wet === 0) {
         // dried! puff up
         it.squash = 1;
+        it.driedAt = W.t;
         W.stats.dried++;
         W.magic = Math.min(1, W.magic + 0.012);
         F.burst('spark', hp.x, hp.y, 7, 90, { max: 0.9, size: 9 });
@@ -898,6 +916,43 @@
       }
     }
   }
+  // the mouse takes long-dry laundry down from a crowded line and puts it away (folded)
+  W.foldCandidate = function () {
+    if (rope.items.length < 4) return null;
+    var best = null;
+    for (var i = 0; i < rope.items.length; i++) {
+      var it = rope.items[i];
+      if (it.wet > 0 || it.owner || it.reserved) continue;
+      if (W.t - (it.driedAt || -100) < 22) continue;
+      if (!best || (it.driedAt || 0) < (best.driedAt || 0)) best = it;
+    }
+    return best;
+  };
+  W.putAway = function (it) {
+    var order = it.T.plush ? ['rug', 'counter', 'lb'] : it.type === 'sock' || it.type === 'mitten' || it.type === 'ribbon' ? ['b1', 'b2', 'lb'] : it.type === 'hat' ? ['lb', 'rug'] : ['stack', 'roll', 'lb'];
+    for (var k = 0; k < order.length; k++) {
+      var z = W.zoneById(order[k]);
+      var idx = freeSlot(z, z.slots[0].x, z.slots[0].y);
+      if (idx < 0) continue;
+      var hp = W.hangPos(it);
+      unhang(it);
+      it.x = hp.x; it.y = hp.y;
+      var s = z.slots[idx], form = formFor(it, z), d = I.dims(it, form);
+      var sc = z.sc * (z.form === 'folded' && form === 'open' ? 0.6 : 1);
+      var cy = z.id === 'rug' || z.id === 'counter' ? s.y - d.h * sc * 0.45 : s.y;
+      it.pending = { zone: z.id, slot: idx };
+      W.flyItem(it, s.x, cy, 1.3, -120, function () {
+        it.pending = null;
+        setHome(it, z, idx);
+        F.burst('spark', s.x, s.y, 7, 70, { max: 0.8, size: 8 });
+        A.soft(987.77, W.pan(s.x));
+        it.hopV = 200; it.hop = 0.1;
+      }, sc);
+      logEv('putAway');
+      return { x: hp.x, y: hp.y };
+    }
+    return null;
+  };
   W.helpCandidate = function () {
     for (var i = 0; i < W.items.length; i++) {
       var it = W.items[i];
