@@ -7,7 +7,7 @@ const ctx = cv.getContext('2d');
 let DPR = Math.min(window.devicePixelRatio || 1, 2);
 let CW = 0, CH = 0, S = 1, OX = 0, OY = 0;
 let bgCanvas = null, fgCanvas = null, vigCanvas = null, compCanvas = null, compCtx = null, compT = -1, compFog = -1;
-const FG = { x: 0, y: 1020, w: 440, h: 260 };
+const FG = { x: 0, y: 1020, w: 1920, h: 260 };
 
 function layoutCanvas() {
   const w = window.innerWidth, h = window.innerHeight;
@@ -41,10 +41,11 @@ function initWorld() {
   groundInit();
   flakesInit();
   initIcicles();
-  const sm = newStack(270, 1142, [150, 92]);
+  const sm = newStack(275, 1142, [165, 100]);
+  G.prog.decor.window = 0.55; G.prog.decorT.window = 0.55; G.prog.decor.bench = 1; G.prog.decorT.bench = 1;
   sm.emo = 'sleep';
   G.stacks.push(sm);
-  const balls = [[790, 668, 150], [905, 674, 62], [1480, 1128, 118], [1712, 1168, 78], [1226, 1186, 50], [640, 968, 38]];
+  const balls = [[790, 668, 185], [905, 674, 70], [1470, 1112, 168], [1262, 1186, 104], [1716, 1166, 112], [640, 968, 38]];
   for (const b of balls) G.stacks.push(newStack(b[0], b[1], [b[2]]));
   newItem('twig', 0, 330, 870);
   newItem('coal', 0, 1010, 905);
@@ -80,6 +81,7 @@ function pickTarget(x, y) {
     if (y < 420) return { type: 'roof' };
     if (x > 1240) return { type: 'cabin' };
   }
+  if (x < 1240 && y > LAYOUT.railTop(x) - 46 && y < 565) return { type: 'fence' };
   for (const t of LAYOUT.trees) if (Math.abs(x - t.x) < t.w * 0.45 && y < t.y && y > t.y - t.h) return { type: 'tree', t };
   if (y < groundMinY(x) - 60 && y < 560) return { type: 'sky' };
   return { type: 'ground' };
@@ -157,19 +159,9 @@ function startDrag(P) {
         holdStack(P, nb, 'roll');
         return;
       }
-      const zone = tg.hit.zone;
-      const slotMap = { hat: 'hat', nose: 'nose', armL: 'armL', armR: 'armR', scarf: 'scarf' };
-      if (st.awake && slotMap[zone]) {
-        const it = detachItem(st, slotMap[zone]);
-        if (it) {
-          const fav = st.fav && st.fav.kind === slotMap[zone] && st.fav.v === it.v;
-          emote(st, fav ? 'sad' : 'surprise', fav ? 2.2 : 1.2, { force: true });
-          if (fav) st.bubble = { icon: { t: slotMap[zone] === 'hat' ? 'hat' : 'scarf', v: it.v }, t: 0, dur: 2.5 };
-          holdItem(P, it);
-          return;
-        }
-      }
+      // 付いた飾りはそのまま。雪だるまごと運ぶ
       holdStack(P, st, 'move');
+      G.lastTouched = st; G.lastTouchedT = G.t;
       if (st.awake) emote(st, st.topHeavy ? 'fear' : pick(['joy', 'giggle', 'surprise']), 1.2);
       return;
     }
@@ -312,7 +304,13 @@ function endDrag(P) {
     const it = P.obj;
     it.dispP = null;
     const tg = hoverTargetForItem(P.x, P.y - 46);
-    if (tg && attachItem(it, tg.st, tg.zone, P.x)) return;
+    if (tg) {
+      const slot = slotFor(it, tg.st, tg.zone, P.x);
+      if (slot) { G.lastTouched = tg.st; G.lastTouchedT = G.t; sendItemTo(it, tg.st, slot, 0.3); return; }
+    }
+    // 少し外れても、近くの足りない雪だるまへ飛んでいく
+    const r = pickReceiver(it.kind, P.x, P.y);
+    if (r && Math.hypot(r.st.x - P.x, (r.st.y - P.y) * 0.8) < 420) { sendItemTo(it, r.st, r.slot, 0.45); return; }
     it.state = 'fly'; it.vx = P.vx * 0.3; it.vy = P.vy * 0.1; it.vz = 40;
   } else if (P.mode === 'swirl') {
     G.swirl = null;
@@ -324,9 +322,10 @@ function endDrag(P) {
 
 function handleTap(tg, x, y) {
   G.stat.taps++;
+  fx('tapring', x, y, { life: 0.45, size: 34 });
   switch (tg.type) {
     case 'hare': tapHare(); return;
-    case 'bird': birdTakeOff(tg.b, false); Snd.chirp(x); return;
+    case 'bird': tapBird(tg.b); return;
     case 'owl': {
       Snd.hoot(); const o = CR.owl; o.blink = 1;
       const posts = LAYOUT.fencePosts.filter(px => Math.abs(px - o.x) > 60 && px < 1200);
@@ -337,21 +336,36 @@ function handleTap(tg, x, y) {
     case 'stack': tapStack(tg.st, tg.hit, x, y); return;
     case 'item': {
       const it = tg.it;
-      tossItem(it, rand(-60, 60), rand(-10, 30), 200);
-      Snd.pop(x);
+      it.z = Math.max(it.z, 6);
+      if (!sendToReceiver(it, it.x, it.y)) { tossItem(it, rand(-60, 60), rand(-10, 30), 200); Snd.pop(x); }
       return;
     }
     case 'source': popFromSource(tg.src); return;
     case 'window': tapWindow(x, y); return;
     case 'door':
+      // コンコン → 扉が開いて猫がのぞく
       Snd.tok(x); setTimeout(() => Snd.tok(x), 160);
       D.wreathSwing = 1;
-      if (!roofSlide()) { chunks(rand(1710, 1880), rand(830, 870), 380, 4, 12, 60); }
-      if (CR.cat.on > 0.5) { CR.cat.state = 'paw'; CR.cat.t = 0; CR.cat.pawT = 1; Snd.meow(1434); }
-      else { G.prog.decor.window = Math.min(1, G.prog.decor.window + 0.35); G.prog.decor.cat = 1; }
+      D.door = { t: 0 };
+      setTimeout(() => { Snd.meow(1768); }, 650);
+      chunks(rand(1720, 1860), rand(840, 880), 380, 3, 11, 50);
+      G.prog.decor.window = Math.max(G.prog.decor.window, 0.8); G.prog.decorT.window = Math.max(G.prog.decorT.window, 0.8);
+      for (const st of G.stacks) if (st.awake && Math.random() < 0.7) setTimeout(() => { st.lookAt = { x: 1768, y: 600 }; st.lookT = 2.5; emote(st, 'hello', 1.6); }, 500 + Math.random() * 500);
       return;
+    case 'fence': {
+      // 柵の雪がぱらぱら落ちる
+      const ry = LAYOUT.railTop(x);
+      for (let i = 0; i < 16; i++) fx('puff', x + rand(-70, 70), ry - 6 + rand(-6, 6), { vx: rand(-25, 25), vy: rand(40, 120), life: 1.3, size: rand(16, 30) });
+      for (let i = 0; i < 5; i++) fx('spark', x + rand(-60, 60), ry - rand(0, 20), { life: 0.6, size: 9 });
+      for (let i = 0; i < 3; i++) fx('chunk', x + rand(-40, 40), rand(545, 570), { z: rand(70, 130), vx: rand(-10, 10), vy: 0, vz: 0, life: 3, size: rand(6, 10) });
+      Snd.tok(x); Snd.pat(x);
+      for (const b of CR.birds) if (b.state === 'perch' && b.perch.kind === 'fence' && Math.abs(b.x - x) < 220) { b.perch.x = clamp(b.x + (b.x < x ? -70 : 70), 80, 1180); b.perch.y = LAYOUT.railTop(b.perch.x) - 13; b.state = 'fly'; Snd.chirp(b.x); }
+      return;
+    }
     case 'chimney':
-      for (let i = 0; i < 6; i++) fx('smoke', LAYOUT.chimney.x + 26, LAYOUT.chimney.top, { vx: rand(-20, 20), vy: -rand(40, 80), life: 4, size: 14 + i * 3, a: 1 });
+      // ぽっぽっと煙の輪と火の粉
+      for (let i = 0; i < 5; i++) setTimeout(() => { fx('smoke', LAYOUT.chimney.x + 26, LAYOUT.chimney.top - 6, { vx: rand(-15, 15), vy: -rand(70, 110), life: 3.5, size: 26 + i * 6, a: 2.6 }); Snd.pop(1616); }, i * 160);
+      for (let i = 0; i < 8; i++) fx('spark', LAYOUT.chimney.x + 26 + rand(-20, 20), LAYOUT.chimney.top - rand(10, 60), { life: 0.9, size: 9, col: '#ffcf7a' });
       G.prog.decor.smoke = Math.max(G.prog.decor.smoke, 0.6); G.prog.decorT.smoke = Math.max(G.prog.decorT.smoke, 0.6);
       Snd.whoosh(x);
       chunks(1620, 860, 420, 3, 12, 80);
@@ -364,8 +378,9 @@ function handleTap(tg, x, y) {
     case 'sky': {
       const fl = nearestFlake(x, y);
       if (fl) { fl.y = -40; fx('crystal', x, Math.min(1200, groundMinY(x) + rand(60, 300)), { z: 0, life: 30, size: 20, vr: 1 }); const c = G.fx[G.fx.length - 1]; c.z = c.y - y; Snd.sparkle(x); return; }
-      for (let i = 0; i < 12; i++) { const gx = clamp(x + rand(-140, 140), 60, 1860); const gy = rand(Math.max(groundMinY(gx) + 20, 680), 1220); fx('flakeLand', gx, gy, { z: gy - y + rand(-40, 40), vx: rand(-15, 15), life: 25, size: rand(8, 15), vr: rand(-2, 2) }); }
-      for (let i = 0; i < 6; i++) fx('spark', x + rand(-40, 40), y + rand(-30, 30), { life: 0.7, size: 10 });
+      for (let i = 0; i < 12; i++) { const gx = clamp(x + rand(-140, 140), 60, 1860); const gy = rand(Math.max(groundMinY(gx) + 20, 680), 1220); fx('flakeLand', gx, gy, { z: gy - y + rand(-40, 40), vx: rand(-15, 15), life: 25, size: rand(10, 18), vr: rand(-2, 2) }); }
+      for (let i = 0; i < 3; i++) { const gx = clamp(x + rand(-80, 80), 60, 1860), gy = rand(Math.max(groundMinY(gx) + 30, 720), 1200); fx('crystal', gx, gy, { z: gy - y + rand(-20, 20), life: 40, size: rand(22, 32), vr: rand(-1, 1) }); }
+      for (let i = 0; i < 12; i++) { const a = i / 12 * TAU; fx('spark', x + Math.cos(a) * rand(30, 70), y + Math.sin(a) * rand(20, 50), { life: 0.8, size: 12, col: i % 2 ? '#ffffff' : '#dfeaff' }); }
       Snd.sparkle(x);
       return;
     }
@@ -402,8 +417,18 @@ function tapGround(x, y) {
     Snd.pat(x); puff(c[0], c[1] - 6, 3, 24 * p);
   }
 }
+function nextNeed(st) {
+  const I = st.items;
+  if (!I.hat) return { t: 'hat', v: pick(G.prog.hats) };
+  if (!I.scarf) return { t: 'scarf', v: pick(G.prog.scarves) };
+  if (!I.nose) return { t: 'carrot', v: 0 };
+  if (!I.armL || !I.armR) return { t: 'twig', v: 0 };
+  if (!I.buttons.length) return { t: 'coal', v: 0 };
+  return { t: 'heart', v: 0 };
+}
 function tapStack(st, hit, x, y) {
   const L = st.L || layoutStack(st);
+  if (isChar(st)) { G.lastTouched = st; G.lastTouchedT = G.t; }
   // なでた跡（ずっと残る）
   const q = L.parts[hit.part !== undefined ? hit.part : L.n - 1];
   const pi = hit.part !== undefined ? hit.part : L.n - 1;
@@ -426,8 +451,8 @@ function tapStack(st, hit, x, y) {
   if (!st.awake) {
     emote(st, 'peek', 1.4, { force: true });
     Snd.emote('yawn', topPart(st).s, st.x);
-    st.bubble = { icon: { t: pick(['hat', 'scarf', 'twig', 'carrot']), v: pick(G.prog.hats) }, t: 0, dur: 2.4 };
-    if (st.bubble.icon.t === 'scarf') st.bubble.icon.v = pick(G.prog.scarves);
+    st.bubble = { icon: nextNeed(st), t: 0, dur: 2.6 };
+    st.A.sqv = -1.5;
     setTimeout(() => { if (!st.awake) { st.emo = 'sleep'; st.emoT = 0; } }, 1500);
     return;
   }
@@ -436,12 +461,13 @@ function tapStack(st, hit, x, y) {
   st.tapN++; st.tapT = G.t;
   st.lookAt = { x, y: y - 300 }; st.lookT = 0.1;
   switch (hit.zone) {
-    case 'hat': st.A.hatV = 260; st.A.hatHop = 1; emote(st, 'surprise', 1.1, { force: true }); Snd.fluff(x); return;
+    case 'hat': st.A.hatV = 340; st.A.hatHop = 1; st.A.hatSpin = (Math.random() < 0.5 ? -1 : 1) * 0.9; emote(st, 'surprise', 1.1, { force: true }); Snd.fluff(x); fx('burst', x, y - 20, { life: 0.4, size: 30 }); return;
     case 'nose': emote(st, 'sneeze', 1.2, { force: true }); return;
-    case 'armL': case 'armR': emote(st, 'hello', 1.6, { force: true }); return;
-    case 'scarf': emote(st, 'love', 1.8, { force: true }); return;
-    case 'body': emote(st, 'laugh', 1.5, { force: true }); return;
+    case 'armL': case 'armR': emote(st, 'hello', 1.8, { force: true }); fx('note', x, y - 30, { vy: -40, life: 1.2, size: 18, col: '#5b6fa8' }); return;
+    case 'scarf': emote(st, 'love', 1.8, { force: true }); if (st.items.scarf && st.items.scarf.rope) for (const n of st.items.scarf.rope) n.px -= 9; return;
+    case 'body': emote(st, 'laugh', 1.5, { force: true }); st.A.tapShake = 0.8; puff(x, y, 4, 26 * L.p); return;
   }
+  if (st.bubble === null && Math.random() < 0.5 && dressCount(st) < 6) st.bubble = { icon: nextNeed(st), t: 0, dur: 2.2 };
   if (st.tapN >= 7) emote(st, 'angry', 1.8, { force: true });
   else if (st.tapN >= 4) emote(st, 'dizzy', 1.6, { force: true });
   else emote(st, st.tapN % 2 ? 'giggle' : 'joy', 1.3, { force: true });
@@ -609,6 +635,7 @@ function render() {
   // 持っているものは一番手前
   for (const st of G.stacks) if (st.held) drawStack(ctx, st);
   for (const it of G.items) if (it.state === 'held') drawItem(ctx, it);
+  for (const it of G.items) if (it.state === 'homing') drawHoming(ctx, it);
   drawProj(ctx);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.drawImage(fgCanvas, OX + FG.x * S, OY + FG.y * S);
