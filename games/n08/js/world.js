@@ -119,8 +119,9 @@
     const p = N8.puddleAt(x, y); if (!p) return null;
     const now = N8.time;
     const player = src === 'tap' || src === 'drag';
-    if (lastPud[p.id] && now - lastPud[p.id] < (player ? 0.07 : 0.15)) return null;
-    lastPud[p.id] = now;
+    const rt = performance.now() / 1000; // real time, so player notes never get swallowed on slow frames
+    if (lastPud[p.id] && rt - lastPud[p.id] < (player ? 0.07 : 0.15)) return null;
+    lastPud[p.id] = rt;
     const tb = N8.timbreAt(x, y, p);
     const m = N8.SCALE[p.note];
     A.water(m, vel, { timbre: tb, pan: panOf(x), prio: player });
@@ -223,11 +224,19 @@
     quarrel: { w: 1.5, cd: 70, ok: () => frogs().filter((f) => f.state === 'sit').length >= 2, run: () => quarrel() },
     lostDuckling: { w: 1.5, cd: 80, ok: () => has('ducks') && N8.bigPuddles(4000).length >= 2, run: () => lostDuckling() },
   };
-  const OPENING = [[7, 'hint'], [16, 'frogArrive'], [30, 'wind'], [44, 'drizzle'], [60, 'ducks'], [78, 'robin'], [96, 'shower'], [124, 'chorus'], [138, 'snail'], [152, 'dragonfly'], [166, 'cat'], [182, 'frogArrive'], [196, 'boat']];
+  const OPENING = [[2.5, 'frogLeap'], [9, 'hint'], [16, 'frogArrive'], [30, 'wind'], [44, 'drizzle'], [60, 'ducks'], [78, 'robin'], [96, 'shower'], [124, 'chorus'], [138, 'snail'], [152, 'dragonfly'], [166, 'cat'], [182, 'frogArrive'], [196, 'boat']];
   const director = { next: 0, last: {}, openIdx: 0, lastName: '' };
   function runEvent(name) {
     const e = EV[name];
     if (name === 'hint') { hint(); return true; }
+    if (name === 'frogLeap') {
+      const f = frogs()[0]; if (!f || f.state === 'held') return false;
+      const p = N8.bigPuddles(20000).sort((a, b) => b.area - a.area)[0]; if (!p) return false;
+      const sp = N8.waterSpot(p);
+      f.state = 'sit'; f.setEmo('joy', 2); A.croak(f.voice + 5, 'cheer', panOf(f.x));
+      f.jumpTo(Math.min(sp[0], f.x - 90), Math.max(sp[1], f.y + 40), 150, 1.0);
+      return true;
+    }
     if (!e || !e.ok()) return false;
     e.run(); director.last[name] = N8.time; director.lastName = name;
     stats.events.push([Math.round(N8.time), name]);
@@ -410,7 +419,7 @@
         P.lastPud = null;
         if (P.carry > 0.002 && GEO.isRoad(sx, sy)) { N8.addWater(sx, sy, 10, P.carry * 0.35); P.carry *= 0.85; N8.addWet(sx, sy, 8, 0.6); if (!P.channel) { P.channel = true; N8.discover('water:channel'); } }
         P.foot += Math.hypot(dx / steps, dy / steps);
-        if (P.foot > 34 && sy > 320 && !(P.mode === 'field')) {
+        if ((P.foot > 26 || P.steps === 0) && sy > 320 && !(P.mode === 'field')) {
           P.foot = 0; P.steps++;
           const side = P.steps % 2 ? 1 : -1, ang = Math.atan2(dy, dx);
           decals.push({ k: 'foot', x: sx - Math.sin(ang) * 6 * side, y: sy + Math.cos(ang) * 3 * side, rot: ang + Math.PI / 2, s: pscale(sy) * 1.1, life: 50, max: 50 });
@@ -597,6 +606,8 @@
         weather: W.mode, events: stats.events.slice(), timeline: W.timeline.slice(), melody: N8.melody.length, audioLog: A.log.length,
       };
     },
+    pointers() { return pointers.size; },
+    modeAt(x, y) { const a = hitActor(x, y); if (a) return 'actor:' + a.type; if (N8.inUmbrella(x, y)) return 'umb'; if (y < 250 && !treeAt(x, y)) return 'sky'; if (treeAt(x, y)) return 'tree'; if (N8.isWater(x, y)) return 'water'; if (y < 312) return 'house'; if (x < 968 && y < GEO.leftCurbY(x) - 4) return 'field'; return 'ground'; },
     puddleScreen() { const p = N8.DEPTH.puddles.slice().sort((a, b) => b.area - a.area); return p.slice(0, 6).map((q) => ({ x: q.cx, y: q.cy, area: q.area, note: q.note })); },
   };
 })();
