@@ -1,0 +1,672 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Hotaru</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+html,body{width:100%;height:100%;overflow:hidden;background:#050916;touch-action:none}
+canvas{display:block;width:100%;height:100%;touch-action:none}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+(() => {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const TAU = Math.PI * 2;
+  let W = 1024, H = 768, DPR = 1;
+
+  // Compact Canvas 2D shape helpers
+  const fillCircle = (x, y, r, col) => { if (col) ctx.fillStyle = col; ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill(); };
+  const fillElli = (x, y, rx, ry, rot = 0, col) => { if (col) ctx.fillStyle = col; ctx.beginPath(); ctx.ellipse(x, y, rx, ry, rot, 0, TAU); ctx.fill(); };
+
+  // 8 distinct firefly species (color, aura silhouette, sound timbre)
+  const SPECIES = [
+    { h:84,  s:100, l:66, shape:'round',   timbre:'bell' },     // 黄緑
+    { h:46,  s:100, l:64, shape:'star',    timbre:'celesta' },  // 黄色
+    { h:188, s:100, l:68, shape:'drop',    timbre:'glass' },    // 水色
+    { h:332, s:100, l:74, shape:'petal',   timbre:'harp' },     // ピンク
+    { h:266, s:96,  l:76, shape:'ring',    timbre:'musicbox' }, // ラベンダー
+    { h:20,  s:100, l:70, shape:'lantern', timbre:'kalimba' },  // 珊瑚オレンジ
+    { h:205, s:65,  l:92, shape:'spark',   timbre:'bell' },     // 星白
+    { h:0,   s:100, l:72, shape:'prism',   timbre:'chord', rainbow:true } // 虹色
+  ];
+
+  // Cached offscreen radial glow sprites for 60fps additive rendering
+  const glowCache = new Map();
+  function getGlow(hue, sat, light) {
+    const key = ((hue / 12 | 0) * 12) + '_' + (sat | 0) + '_' + (light | 0);
+    let sp = glowCache.get(key);
+    if (sp) return sp;
+    sp = document.createElement('canvas'); sp.width = sp.height = 64;
+    const g = sp.getContext('2d'), rg = g.createRadialGradient(32, 32, 1, 32, 32, 31);
+    rg.addColorStop(0, `hsla(${hue},${sat}%,97%,1)`);
+    rg.addColorStop(0.22, `hsla(${hue},${sat}%,${light}%,0.85)`);
+    rg.addColorStop(0.55, `hsla(${hue},${sat}%,${Math.max(40, light - 14)}%,0.28)`);
+    rg.addColorStop(1, `hsla(${hue},${sat}%,${light}%,0)`);
+    g.fillStyle = rg; g.fillRect(0, 0, 64, 64);
+    glowCache.set(key, sp);
+    return sp;
+  }
+
+  // Gentle WebAudio chime + ambient night crickets (starts after first tap)
+  let ac = null, master = null, echo = null, cricketTimer = 0;
+  const SCALE = [261.6,293.7,329.6,392,440,523.3,587.3,659.3,740,784,880,987.8,1046.5,1174.7,1318.5,1480,1568,1760];
+
+  function initAudio() {
+    if (!ac) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      ac = new AC();
+      master = ac.createGain(); master.gain.value = 0.55; master.connect(ac.destination);
+      echo = ac.createDelay(0.5); echo.delayTime.value = 0.23;
+      const fb = ac.createGain(), lp = ac.createBiquadFilter();
+      fb.gain.value = 0.24; lp.type = 'lowpass'; lp.frequency.value = 2600;
+      echo.connect(lp); lp.connect(fb); fb.connect(echo); lp.connect(master);
+    }
+    if (ac && ac.state === 'suspended') ac.resume();
+  }
+
+  function tone(freq, dur, vol, type, off = 0, bright = 2) {
+    if (!ac) return;
+    const t0 = ac.currentTime + off, o = ac.createOscillator(), g = ac.createGain();
+    o.type = type; o.frequency.setValueAtTime(freq, t0);
+    g.gain.setValueAtTime(0.0001, t0); g.gain.linearRampToValueAtTime(vol, t0 + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    o.connect(g); g.connect(master); if (echo) g.connect(echo);
+    o.start(t0); o.stop(t0 + dur + 0.03);
+    if (bright > 1) {
+      const o2 = ac.createOscillator(), g2 = ac.createGain();
+      o2.type = 'sine'; o2.frequency.setValueAtTime(freq * bright, t0);
+      g2.gain.setValueAtTime(0.0001, t0); g2.gain.linearRampToValueAtTime(vol * 0.24, t0 + 0.008);
+      g2.gain.exponentialRampToValueAtTime(0.0001, t0 + dur * 0.45);
+      o2.connect(g2); g2.connect(master); o2.start(t0); o2.stop(t0 + dur * 0.5);
+    }
+  }
+
+  function playFireflySound(count, sp) {
+    initAudio();
+    if (!ac) return;
+    const base = Math.min(SCALE.length - 4, Math.floor(Math.min(1, count / 64) * 11) + (count % 4));
+    const f = SCALE[base], tm = sp.timbre;
+    if (tm === 'bell') tone(f, 0.95, 0.14, 'sine', 0, 2.756);
+    else if (tm === 'celesta') tone(f, 0.85, 0.13, 'triangle', 0, 2.0);
+    else if (tm === 'glass') tone(f * 1.5, 1.05, 0.11, 'sine', 0, 3.0);
+    else if (tm === 'harp') tone(f, 0.9, 0.14, 'triangle', 0, 1.5);
+    else if (tm === 'musicbox') tone(f * 2, 0.75, 0.09, 'sine', 0, 4.0);
+    else if (tm === 'kalimba') tone(f * 0.75, 0.65, 0.16, 'sine', 0, 2.0);
+    else {
+      tone(f, 1.1, 0.12, 'sine', 0, 2);
+      tone(SCALE[Math.min(SCALE.length - 1, base + 2)], 1.1, 0.09, 'sine', 0.055, 2);
+      tone(SCALE[Math.min(SCALE.length - 1, base + 4)], 1.2, 0.08, 'triangle', 0.11, 2);
+    }
+    if (count >= 8) tone(SCALE[Math.min(SCALE.length - 1, base + 2)], 1.0, 0.065, 'sine', 0.04, 1);
+    if (count >= 24) tone(SCALE[Math.min(SCALE.length - 1, base + 4)], 1.15, 0.055, 'sine', 0.08, 1);
+    if (count >= 48) tone(SCALE[Math.min(SCALE.length - 1, base + 6)], 1.25, 0.045, 'triangle', 0.12, 1);
+    // Soft grass rustle
+    const len = Math.floor(ac.sampleRate * 0.07), buf = ac.createBuffer(1, len, ac.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+    const src = ac.createBufferSource(), bp = ac.createBiquadFilter(), g = ac.createGain();
+    src.buffer = buf; bp.type = 'bandpass'; bp.frequency.value = 2200 + Math.random() * 900; bp.Q.value = 1.4; g.gain.value = 0.045;
+    src.connect(bp); bp.connect(g); g.connect(master); src.start();
+  }
+
+  function playWaterPlink(mul = 1) {
+    if (!ac) return;
+    const t0 = ac.currentTime, o = ac.createOscillator(), g = ac.createGain(), f = (460 + Math.random() * 240) * mul;
+    o.type = 'sine'; o.frequency.setValueAtTime(f * 0.72, t0); o.frequency.exponentialRampToValueAtTime(f * 1.45, t0 + 0.09);
+    g.gain.setValueAtTime(0.0001, t0); g.gain.linearRampToValueAtTime(0.055, t0 + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.24);
+    o.connect(g); g.connect(master); if (echo) g.connect(echo);
+    o.start(t0); o.stop(t0 + 0.26);
+  }
+
+  function playCricket() {
+    if (!ac || ac.state !== 'running') return;
+    const t0 = ac.currentTime, bf = 3400 + Math.random() * 700, n = 4 + (Math.random() * 4 | 0);
+    for (let i = 0; i < n; i++) {
+      const st = t0 + i * 0.055, o = ac.createOscillator(), g = ac.createGain();
+      o.type = 'sine'; o.frequency.setValueAtTime(bf, st);
+      g.gain.setValueAtTime(0.0001, st); g.gain.linearRampToValueAtTime(0.011, st + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, st + 0.045);
+      o.connect(g); g.connect(master); o.start(st); o.stop(st + 0.05);
+    }
+  }
+
+  // World state & scene layout
+  let time = 0, lastTs = 0, tapCount = 0, lastSp = -1;
+  let camScale = 1, treeShake = 0, dewTimer = 1.2, shootTimer = 5, swarmHue = 96;
+  const stars = [], fireflies = [], grass = [], flowers = [], drops = [], ripples = [], sparks = [], shoots = [], mists = [], reeds = [];
+  const pond = { x: 0.72, y: 0.80, rx: 0.21, ry: 0.068 };
+  const tree = { x: 0.48, baseY: 0.73, crownY: 0.41 };
+  const foliage = [
+    [-0.16,0.04,0.095,0.2],[-0.08,-0.05,0.115,1.1],[0.02,-0.10,0.12,2.0],[0.12,-0.05,0.105,2.9],
+    [0.18,0.03,0.09,3.8],[-0.12,0.08,0.085,4.5],[0.0,0.02,0.125,5.1],[0.11,0.07,0.095,0.7],
+    [-0.04,-0.12,0.095,1.7],[0.07,-0.11,0.09,2.6],[-0.18,-0.02,0.08,3.3],[0.16,-0.01,0.085,4.1],
+    [-0.05,0.07,0.09,5.7],[0.06,0.05,0.095,1.4]
+  ];
+  const branches = [
+    [0,-0.13,-0.06,-0.21,-0.15,-0.26,0.018],[0,-0.15,0.05,-0.22,0.15,-0.25,0.017],
+    [0,-0.17,-0.02,-0.26,-0.04,-0.34,0.014],[0,-0.16,0.04,-0.26,0.08,-0.33,0.014],[-0.04,-0.15,-0.08,-0.19,-0.13,-0.20,0.011]
+  ];
+  const animals = [
+    { kind:'bunny',    thresh:0,  tx:0.27, ty:0.77, x:0.20,  dir:1,  size:1.0,  p:0.3, blink:2.1, joy:0, arrived:false, lx:0.48, ly:0.45 },
+    { kind:'fox',      thresh:7,  tx:0.16, ty:0.79, x:-0.12, dir:1,  size:1.08, p:1.4, blink:3.4, joy:0, arrived:false, lx:0.48, ly:0.42 },
+    { kind:'owl',      thresh:15, tx:0.37, ty:0.55, x:-0.10, dir:1,  size:0.88, p:2.5, blink:1.8, joy:0, arrived:false, lx:0.52, ly:0.44, fly:true },
+    { kind:'squirrel', thresh:24, tx:0.58, ty:0.75, x:1.12,  dir:-1, size:0.9,  p:3.6, blink:2.7, joy:0, arrived:false, lx:0.48, ly:0.40 },
+    { kind:'fawn',     thresh:36, tx:0.86, ty:0.74, x:1.15,  dir:-1, size:1.22, p:0.8, blink:4.0, joy:0, arrived:false, lx:0.48, ly:0.38 },
+    { kind:'bear',     thresh:50, tx:0.35, ty:0.80, x:-0.14, dir:1,  size:1.16, p:4.2, blink:2.9, joy:0, arrived:false, lx:0.48, ly:0.36 }
+  ];
+
+  function resize() {
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth; H = window.innerHeight;
+    canvas.width = Math.round(W * DPR); canvas.height = Math.round(H * DPR);
+  }
+  resize();
+  window.addEventListener('resize', resize);
+
+  for (let i = 0; i < 95; i++) stars.push({ x: Math.random(), y: Math.random() * 0.62, r: 0.7 + Math.random() * 1.9, p: Math.random() * TAU, s: 0.8 + Math.random() * 2.2, h: [48,200,320,180,60][i % 5] });
+  for (let i = 0; i < 96; i++) {
+    const gx = (i + 0.15 + Math.random() * 0.7) / 96;
+    const inP = Math.hypot((gx - pond.x) / (pond.rx * 0.88), (0.86 - pond.y) / (pond.ry * 1.6)) < 1;
+    const gy = inP ? 0.90 + Math.random() * 0.10 : 0.78 + Math.random() * 0.22;
+    grass.push({ x: gx, y: gy, h: (0.075 + Math.random() * 0.095) * (gy > 0.88 ? 1.2 : 0.85), w: 3.5 + Math.random() * 4.5, lean: (Math.random() - 0.5) * 0.35, ang: 0, vel: 0, p: Math.random() * TAU, shade: Math.random(), hint: i % 15 === 4 || i % 15 === 11 });
+  }
+  grass.sort((a, b) => a.y - b.y);
+  for (let i = 0; i < 14; i++) reeds.push({ x: pond.x + (i < 7 ? -1 : 1) * (pond.rx * (0.78 + (i % 7) * 0.06)), y: pond.y + (Math.random() - 0.3) * pond.ry * 0.9, h: 0.06 + Math.random() * 0.055, ang: 0, vel: 0, p: Math.random() * TAU, tip: i % 2 === 0 });
+  for (let i = 0; i < 6; i++) mists.push({ x: Math.random(), y: 0.74 + Math.random() * 0.09, r: 0.14 + Math.random() * 0.1, spd: 0.008 + Math.random() * 0.008, p: Math.random() * TAU });
+
+  function pickSpecies() {
+    let idx = Math.floor(Math.random() * SPECIES.length);
+    if (tapCount < 3 && idx === 7) idx = tapCount % 3;
+    if (idx === lastSp) idx = (idx + 1 + Math.floor(Math.random() * (SPECIES.length - 1))) % SPECIES.length;
+    return (lastSp = idx);
+  }
+
+  function spawnFirefly(sx, sy, forced = -1, instant = false) {
+    const sp = SPECIES[forced >= 0 ? forced : pickSpecies()], n = fireflies.length;
+    const skyReach = Math.max(0, Math.min(1, (n - 20) / 50)), high = n > 32 && Math.random() < skyReach * 0.68;
+    const rx = high ? 0.25 + Math.random() * 0.35 : 0.09 + Math.random() * (0.17 + skyReach * 0.12);
+    const ry = high ? 0.10 + Math.random() * 0.16 : 0.055 + Math.random() * (0.12 + skyReach * 0.06);
+    const oy = high ? 0.08 + Math.random() * 0.28 : tree.crownY - 0.11 + Math.random() * 0.25;
+    const ox = tree.x + (Math.random() - 0.5) * (high ? 0.38 : 0.11), ang = Math.random() * TAU;
+    const ff = {
+      sp, ox, oy, rx, ry, ang, spd: (0.32 + Math.random() * 0.45) * (Math.random() < 0.5 ? 1 : -1),
+      x: instant ? (ox + Math.cos(ang) * rx) * W : sx, y: instant ? (oy + Math.sin(ang) * ry) * H : sy,
+      vx: (Math.random() - 0.5) * 90, vy: instant ? 0 : -(145 + Math.random() * 95),
+      bobP: Math.random() * TAU, bobA: 5 + Math.random() * 14, blinkP: Math.random() * TAU, blinkS: 1.4 + Math.random() * 2.1,
+      wingP: Math.random() * TAU, hueOff: Math.random() * 360, size: 0.85 + Math.random() * 0.45, launch: instant ? 1 : 0, trail: []
+    };
+    fireflies.push(ff);
+    if (!sp.rainbow) swarmHue = swarmHue * 0.86 + sp.h * 0.14;
+    return ff;
+  }
+  spawnFirefly(W * 0.44, H * 0.56, 0, true);
+  spawnFirefly(W * 0.55, H * 0.48, 1, true);
+
+  const spawnDrop = (x, y, vx, vy, h = 195) => { if (drops.length > 45) drops.shift(); drops.push({ x, y, vx, vy, r: 2.6 + Math.random() * 2.4, h, life: 3.5 }); };
+  const spawnRipple = (x, y, h = 190, maxR = 46) => { if (ripples.length > 35) ripples.shift(); ripples.push({ x, y, r: 3, maxR, a: 0.8, h }); };
+  const spawnSpark = (x, y, h, heart = false) => { if (sparks.length > 120) sparks.shift(); sparks.push({ x, y, vx: (Math.random() - 0.5) * 75, vy: -(35 + Math.random() * 75), r: heart ? 7 : 2 + Math.random() * 3.2, h, life: 0.85 + Math.random() * 0.7, max: 1.45, heart, rot: (Math.random() - 0.5) * 0.5 }); };
+  const spawnBloom = (nx, ny, sp) => {
+    if (flowers.length > 135 || Math.hypot((nx - pond.x) / (pond.rx * 0.95), (ny - pond.y) / (pond.ry * 1.15)) < 1) return;
+    flowers.push({ x: Math.max(0.03, Math.min(0.97, nx + (Math.random() - 0.5) * 0.04)), y: Math.max(0.80, Math.min(0.97, ny + (Math.random() - 0.5) * 0.03)), h: sp.rainbow ? Math.random() * 360 : sp.h, sc: 0.01, tsc: 0.65 + Math.random() * 0.65, pt: 4 + (Math.random() * 3 | 0), p: Math.random() * TAU });
+  };
+  const toWorld = (sx, sy) => ({ x: W * 0.5 + (sx - W * 0.5) / camScale, y: H * 0.86 + (sy - H * 0.86) / camScale });
+
+  // Pointer input: rapid tap & drag, 1 tap = +1 firefly guaranteed
+  const ptrs = new Map();
+  function triggerTap(sx, sy, isDrag = false) {
+    initAudio();
+    const wp = toWorld(sx, sy), nx = wp.x / W, ny = wp.y / H;
+    const lx = Math.max(W * 0.04, Math.min(W * 0.96, wp.x));
+    const ly = ny >= 0.72 ? Math.min(H * 0.96, wp.y) : H * (0.82 + Math.random() * 0.10);
+    tapCount++;
+    const ff = spawnFirefly(lx, ly), hue = ff.sp.rainbow ? Math.random() * 360 : ff.sp.h;
+    playFireflySound(tapCount, ff.sp);
+
+    for (let i = 0; i < grass.length; i++) {
+      const g = grass[i], dx = g.x * W - lx, dist = Math.hypot(dx, g.y * H - ly);
+      if (dist < 135) g.vel += (1 - dist / 135) * (dx >= 0 ? 1 : -1) * 8.5 + (Math.random() - 0.5) * 2.4;
+    }
+    for (let i = 0; i < reeds.length; i++) { const d = Math.abs(reeds[i].x * W - wp.x); if (d < 120) reeds[i].vel += (1 - d / 120) * (reeds[i].x * W >= wp.x ? 6 : -6); }
+    if (!isDrag || Math.random() < 0.55) spawnBloom(lx / W, ly / H, ff.sp);
+    for (let i = 0; i < (isDrag ? 1 : 3); i++) {
+      const toP = Math.max(-160, Math.min(160, (pond.x * W - lx) * 0.45));
+      spawnDrop(lx + (Math.random() - 0.5) * 26, ly - 8, (Math.random() - 0.5) * 140 + (i === 0 ? toP : 0), -(110 + Math.random() * 130), hue);
+    }
+    for (let i = 0; i < (isDrag ? 4 : 9); i++) spawnSpark(lx, ly - 6, hue, false);
+
+    if (Math.hypot((nx - pond.x) / pond.rx, (ny - pond.y) / pond.ry) < 1.15) { spawnRipple(wp.x, wp.y, hue, 68); playWaterPlink(1.15); }
+    if (Math.hypot((nx - tree.x) / 0.22, (ny - tree.crownY) / 0.22) < 1.05) {
+      treeShake = Math.min(1, treeShake + 0.65);
+      for (let i = 0; i < 3; i++) spawnDrop(wp.x + (Math.random() - 0.5) * 80, wp.y, (Math.random() - 0.5) * 50, -30, hue);
+    }
+    let hitAni = false;
+    for (let i = 0; i < animals.length; i++) {
+      const a = animals[i]; if (fireflies.length < a.thresh) continue;
+      a.lx = lx / W; a.ly = Math.max(0.18, ly / H - 0.25);
+      if (Math.hypot(a.x * W - wp.x, a.ty * H - wp.y) < 88) {
+        a.joy = 1.6; hitAni = true; spawnSpark(a.x * W, a.ty * H - 45, 340, true); spawnSpark(a.x * W + 14, a.ty * H - 38, 48, false);
+      } else if (Math.random() < 0.42 || tapCount % 5 === 0) {
+        a.joy = Math.max(a.joy, 0.95); if (Math.random() < 0.35) spawnSpark(a.x * W, a.ty * H - 42, 340, true);
+      }
+    }
+    if (hitAni && ac) { const f = SCALE[6 + (Math.random() * 5 | 0)]; tone(f, 0.24, 0.075, 'triangle', 0, 1); tone(f * 1.25, 0.32, 0.08, 'sine', 0.07, 1); }
+  }
+
+  canvas.addEventListener('pointerdown', e => { e.preventDefault(); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, d: 0 }); triggerTap(e.clientX, e.clientY, false); }, { passive: false });
+  canvas.addEventListener('pointermove', e => {
+    const p = ptrs.get(e.pointerId); if (!p) return; e.preventDefault();
+    p.d += Math.hypot(e.clientX - p.x, e.clientY - p.y); p.x = e.clientX; p.y = e.clientY;
+    const wp = toWorld(e.clientX, e.clientY);
+    for (let i = 0; i < fireflies.length; i++) {
+      const f = fireflies[i], dx = wp.x - f.x, dy = wp.y - f.y, dist = Math.hypot(dx, dy);
+      if (dist < 130 && dist > 6) { f.vx += (dx / dist) * 18; f.vy += (dy / dist) * 18; }
+    }
+    if (p.d >= 58) { p.d = 0; triggerTap(e.clientX, e.clientY, true); }
+  }, { passive: false });
+  const endP = e => ptrs.delete(e.pointerId);
+  canvas.addEventListener('pointerup', endP); canvas.addEventListener('pointercancel', endP);
+
+  // Continuous simulation update (stays vivid 30s+ idle)
+  function update(dt) {
+    time += dt;
+    const n = fireflies.length;
+    const wind = Math.sin(time * 0.72) * 0.65 + Math.sin(time * 1.9 + 1.2) * 0.28 + Math.sin(time * 0.27) * 0.35;
+    camScale += (1 - Math.min(0.22, Math.max(0, (n - 10) / 110) * 0.22) - camScale) * Math.min(1, dt * 1.4);
+    treeShake = Math.max(0, treeShake - dt * 1.8);
+
+    if ((cricketTimer -= dt) <= 0) { playCricket(); cricketTimer = 2.6 + Math.random() * 3.4; }
+    if ((dewTimer -= dt) <= 0) {
+      dewTimer = 1.4 + Math.random() * 2.2;
+      const toP = Math.random() < 0.68;
+      spawnDrop(W * (toP ? pond.x + (Math.random() - 0.5) * pond.rx * 1.3 : tree.x + (Math.random() - 0.5) * 0.28), H * (tree.crownY + 0.08 + Math.random() * 0.1), wind * 18, 12, 195);
+    }
+    if ((shootTimer -= dt) <= 0) {
+      shootTimer = Math.max(2.6, 8.5 - n * 0.06) + Math.random() * 5;
+      shoots.push({ x: W * (0.15 + Math.random() * 0.7), y: H * (0.04 + Math.random() * 0.22), vx: (Math.random() < 0.5 ? 1 : -1) * (240 + Math.random() * 140), vy: 85 + Math.random() * 65, life: 0.75, max: 0.75 });
+    }
+
+    for (let i = 0; i < grass.length; i++) { const g = grass[i]; g.vel += (g.lean + wind * 0.24 + Math.sin(time * 2.1 + g.p) * 0.09 - g.ang) * 26 * dt; g.vel *= Math.pow(0.06, dt); g.ang += g.vel * dt; }
+    for (let i = 0; i < reeds.length; i++) { const r = reeds[i]; r.vel += (wind * 0.28 + Math.sin(time * 1.6 + r.p) * 0.08 - r.ang) * 18 * dt; r.vel *= Math.pow(0.08, dt); r.ang += r.vel * dt; }
+    for (let i = 0; i < flowers.length; i++) flowers[i].sc += (flowers[i].tsc - flowers[i].sc) * Math.min(1, dt * 4.5);
+
+    for (let i = 0; i < n; i++) {
+      const f = fireflies[i];
+      f.ang += f.spd * dt; f.bobP += dt * (1.5 + Math.abs(f.spd)); f.blinkP += dt * f.blinkS; f.wingP += dt * 26;
+      f.launch = Math.min(1, f.launch + dt * 0.95);
+      const tx = (f.ox + Math.cos(f.ang) * f.rx) * W + wind * 14, ty = (f.oy + Math.sin(f.ang) * f.ry) * H + Math.sin(f.bobP) * f.bobA;
+      f.vx = (f.vx + (tx - f.x) * f.launch * 2.8 * dt) * Math.pow(0.16, dt);
+      f.vy = (f.vy + (ty - f.y) * f.launch * 2.8 * dt) * Math.pow(0.16, dt);
+      f.x += f.vx * dt; f.y += f.vy * dt;
+      f.trail.push({ x: f.x, y: f.y }); if (f.trail.length > 9) f.trail.shift();
+      if (Math.random() < 0.0025 && f.y > H * 0.62 && Math.abs(f.x - pond.x * W) < pond.rx * W * 0.9) {
+        spawnRipple(f.x, pond.y * H + (Math.random() - 0.5) * pond.ry * H * 0.7, f.sp.rainbow ? (time * 80 + f.hueOff) % 360 : f.sp.h, 30);
+      }
+    }
+
+    for (let i = drops.length - 1; i >= 0; i--) {
+      const d = drops[i]; d.vy += 420 * dt; d.x += d.vx * dt; d.y += d.vy * dt; d.life -= dt;
+      if (d.vy > 0 && Math.hypot((d.x - pond.x * W) / (pond.rx * W), (d.y - pond.y * H) / (pond.ry * H)) < 1) {
+        spawnRipple(d.x, d.y, d.h, 36 + d.r * 5); playWaterPlink(0.95 + Math.random() * 0.35);
+        for (let k = 0; k < 3; k++) spawnSpark(d.x, d.y, d.h, false);
+        drops.splice(i, 1);
+      } else if (d.y > H * 0.98 || d.life <= 0) drops.splice(i, 1);
+    }
+    for (let i = ripples.length - 1; i >= 0; i--) { const r = ripples[i]; r.r += (24 + (r.maxR - r.r) * 0.9) * dt; if ((r.a -= dt * 0.52) <= 0 || r.r >= r.maxR) ripples.splice(i, 1); }
+    for (let i = sparks.length - 1; i >= 0; i--) { const s = sparks[i]; s.x += s.vx * dt; s.y += s.vy * dt; s.vx *= Math.pow(0.25, dt); s.vy = s.vy * Math.pow(0.35, dt) - 14 * dt; if ((s.life -= dt) <= 0) sparks.splice(i, 1); }
+    for (let i = shoots.length - 1; i >= 0; i--) { const sh = shoots[i]; sh.x += sh.vx * dt; sh.y += sh.vy * dt; if ((sh.life -= dt) <= 0) shoots.splice(i, 1); }
+    for (let i = 0; i < mists.length; i++) if ((mists[i].x += mists[i].spd * dt) > 1.25) mists[i].x = -0.25;
+
+    for (let i = 0; i < animals.length; i++) {
+      const a = animals[i]; if (n < a.thresh) continue;
+      const dx = a.tx - a.x;
+      if (Math.abs(dx) > 0.002) { a.x += Math.sign(dx) * Math.min(Math.abs(dx), dt * (a.fly ? 0.22 : 0.11)); a.dir = dx >= 0 ? 1 : -1; }
+      else { if (!a.arrived) { a.arrived = true; a.joy = 1.4; } a.dir = a.tx < tree.x ? 1 : -1; }
+      a.joy = Math.max(0, a.joy - dt);
+      if ((a.blink -= dt) <= -0.15) a.blink = 2.4 + Math.random() * 3.4;
+      if (n > 0 && Math.random() < 0.015) { const rf = fireflies[(Math.random() * n) | 0]; a.lx = rf.x / W; a.ly = rf.y / H; }
+      if (a.arrived && n >= 40 && a.joy <= 0 && Math.random() < 0.004) { a.joy = 0.85; spawnSpark(a.x * W, a.ty * H - 42, 340, true); }
+    }
+  }
+
+  // Rendering
+  function drawSkyAndMoon(glow) {
+    const sky = Math.max(0, Math.min(1, (fireflies.length - 18) / 50));
+    const g = ctx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, `rgb(${6 + sky * 20 | 0},${10 + sky * 32 | 0},${26 + sky * 58 | 0})`);
+    g.addColorStop(0.55, `rgb(${12 + sky * 28 | 0},${22 + sky * 44 | 0},${52 + sky * 60 | 0})`);
+    g.addColorStop(1, `rgb(${16 + glow * 22 | 0},${32 + glow * 38 | 0},${48 + glow * 36 | 0})`);
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+
+    if (sky > 0.25) {
+      ctx.save(); ctx.globalCompositeOperation = 'lighter';
+      const aa = (sky - 0.25) * 0.28;
+      for (let i = 0; i < 3; i++) {
+        const ax = W * (0.25 + i * 0.26) + Math.sin(time * 0.28 + i) * W * 0.06, ay = H * (0.16 + i * 0.04);
+        const hue = 155 + i * 48 + Math.sin(time * 0.2 + i) * 18, rg = ctx.createRadialGradient(ax, ay, 10, ax, ay, W * 0.34);
+        rg.addColorStop(0, `hsla(${hue},90%,72%,${aa})`); rg.addColorStop(1, `hsla(${hue},90%,50%,0)`);
+        ctx.fillStyle = rg; ctx.fillRect(0, 0, W, H * 0.65);
+      }
+      ctx.restore();
+    }
+
+    for (let i = 0; i < stars.length; i++) {
+      const s = stars[i], tw = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(time * s.s + s.p)), sx = s.x * W, sy = s.y * H, r = s.r * (1 + sky * 0.45);
+      fillCircle(sx, sy, r, `hsla(${s.h},85%,92%,${tw * (0.65 + sky * 0.35)})`);
+      if (r > 1.8 && tw > 0.72) {
+        ctx.strokeStyle = `hsla(${s.h},90%,95%,${tw * 0.45})`; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(sx - r * 2.4, sy); ctx.lineTo(sx + r * 2.4, sy); ctx.moveTo(sx, sy - r * 2.4); ctx.lineTo(sx, sy + r * 2.4); ctx.stroke();
+      }
+    }
+    for (let i = 0; i < shoots.length; i++) {
+      const sh = shoots[i], lg = ctx.createLinearGradient(sh.x, sh.y, sh.x - sh.vx * 0.18, sh.y - sh.vy * 0.18);
+      lg.addColorStop(0, `rgba(255,252,230,${sh.life / sh.max})`); lg.addColorStop(1, 'rgba(180,220,255,0)');
+      ctx.strokeStyle = lg; ctx.lineWidth = 2.4; ctx.beginPath(); ctx.moveTo(sh.x, sh.y); ctx.lineTo(sh.x - sh.vx * 0.18, sh.y - sh.vy * 0.18); ctx.stroke();
+    }
+
+    // Moon brightens & waxes gently as fireflies illuminate the night sky
+    const mx = W * 0.81, my = H * 0.17, mr = Math.min(W, H) * (0.044 + sky * 0.013), hr = mr * (2.6 + sky * 2.6);
+    const hg = ctx.createRadialGradient(mx, my, mr * 0.5, mx, my, hr);
+    hg.addColorStop(0, `rgba(255,248,210,${0.32 + sky * 0.38})`); hg.addColorStop(0.5, `rgba(185,225,255,${0.10 + sky * 0.18})`); hg.addColorStop(1, 'rgba(150,200,255,0)');
+    fillCircle(mx, my, hr, hg);
+    ctx.save(); ctx.beginPath(); ctx.arc(mx, my, mr, 0, TAU); ctx.clip();
+    const mg = ctx.createRadialGradient(mx - mr * 0.25, my - mr * 0.25, mr * 0.1, mx, my, mr);
+    mg.addColorStop(0, '#fffef2'); mg.addColorStop(1, '#f4df9a');
+    ctx.fillStyle = mg; ctx.fillRect(mx - mr, my - mr, mr * 2, mr * 2);
+    if (sky < 0.88) {
+      ctx.globalAlpha = Math.max(0, 1 - sky * 1.15);
+      fillCircle(mx - mr * (0.52 + sky * 1.55), my - mr * 0.12, mr * 0.94, `rgb(${8 + sky * 20 | 0},${14 + sky * 32 | 0},${36 + sky * 55 | 0})`);
+    }
+    ctx.restore();
+  }
+
+  function drawGroundAndPond(glow) {
+    ctx.fillStyle = `rgb(${11 + glow * 10 | 0},${22 + glow * 18 | 0},${38 + glow * 18 | 0})`;
+    ctx.beginPath(); ctx.moveTo(-W * 0.25, H * 1.1); ctx.quadraticCurveTo(W * 0.18, H * 0.62, W * 0.52, H * 0.72);
+    ctx.quadraticCurveTo(W * 0.82, H * 0.60, W * 1.25, H * 0.75); ctx.lineTo(W * 1.25, H * 1.2); ctx.lineTo(-W * 0.25, H * 1.2); ctx.closePath(); ctx.fill();
+
+    const gg = ctx.createLinearGradient(0, H * 0.69, 0, H * 1.1);
+    gg.addColorStop(0, `rgb(${14 + glow * 16 | 0},${34 + glow * 28 | 0},${30 + glow * 14 | 0})`);
+    gg.addColorStop(0.5, `rgb(${10 + glow * 11 | 0},${26 + glow * 20 | 0},${24 + glow * 10 | 0})`);
+    gg.addColorStop(1, '#061314');
+    ctx.fillStyle = gg; ctx.beginPath(); ctx.moveTo(-W * 0.25, H * 0.75);
+    ctx.bezierCurveTo(W * 0.22, H * 0.68, W * 0.68, H * 0.71, W * 1.25, H * 0.74);
+    ctx.lineTo(W * 1.25, H * 1.25); ctx.lineTo(-W * 0.25, H * 1.25); ctx.closePath(); ctx.fill();
+
+    if (glow > 0.03) {
+      const lg = ctx.createRadialGradient(W * tree.x, H * 0.75, 10, W * tree.x, H * 0.76, W * 0.34);
+      lg.addColorStop(0, `hsla(${swarmHue},95%,74%,${glow * 0.34})`); lg.addColorStop(0.55, `rgba(120,220,175,${glow * 0.14})`); lg.addColorStop(1, 'rgba(80,180,140,0)');
+      ctx.fillStyle = lg; ctx.fillRect(-W * 0.1, H * 0.65, W * 1.2, H * 0.35);
+    }
+
+    // Moonlit pond reflecting moon, fireflies, and expanding luminous ripples
+    const px = pond.x * W, py = pond.y * H, rx = pond.rx * W, ry = pond.ry * H;
+    ctx.save();
+    fillElli(px, py + 2, rx * 1.04, ry * 1.1, 0, 'rgba(8,20,28,0.75)');
+    ctx.beginPath(); ctx.ellipse(px, py, rx, ry, 0, 0, TAU); ctx.clip();
+    const wg = ctx.createRadialGradient(px - rx * 0.15, py - ry * 0.2, 6, px, py, rx * 1.05);
+    wg.addColorStop(0, `rgb(${22 + glow * 28 | 0},${48 + glow * 44 | 0},${78 + glow * 44 | 0})`);
+    wg.addColorStop(1, `rgb(${10 + glow * 12 | 0},${24 + glow * 22 | 0},${46 + glow * 22 | 0})`);
+    ctx.fillStyle = wg; ctx.fillRect(px - rx, py - ry, rx * 2, ry * 2);
+
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 6; i++) fillElli(W * 0.81 + Math.sin(time * 2.4 + i * 1.3) * 6, py - ry * 0.55 + i * ry * 0.22, 18 - i * 1.5, 2.2, 0, `rgba(255,244,195,${0.22 - i * 0.025 + glow * 0.12})`);
+    for (let i = 0, lim = Math.min(fireflies.length, 65); i < lim; i++) {
+      const f = fireflies[i]; if (f.x < px - rx * 1.2 || f.x > px + rx * 1.2) continue;
+      const pu = 0.45 + 0.55 * Math.sin(f.blinkP), hue = f.sp.rainbow ? (time * 90 + f.hueOff) % 360 : f.sp.h;
+      fillElli(f.x + Math.sin(time * 4.5 + i) * 4, py + Math.max(-ry * 0.7, Math.min(ry * 0.72, (py - f.y) * 0.18)), 8 + pu * 6, 2.4, 0, `hsla(${hue},100%,74%,${pu * 0.34})`);
+    }
+    for (let i = 0; i < ripples.length; i++) {
+      const r = ripples[i]; ctx.strokeStyle = `hsla(${r.h},95%,82%,${r.a * 0.85})`; ctx.lineWidth = 1.8;
+      ctx.beginPath(); ctx.ellipse(r.x, r.y, r.r, r.r * 0.32, 0, 0, TAU); ctx.stroke();
+    }
+    ctx.restore();
+
+    for (let i = 0; i < 6; i++) {
+      const ang = 0.25 + i * 0.52, sx = px + Math.cos(ang) * rx * 0.99, sy = py + Math.sin(ang) * ry * 0.98;
+      fillElli(sx, sy, 7 + (i % 3) * 2, 4, 0, 'rgba(42,66,76,0.85)');
+      fillElli(sx - 2, sy - 1.5, 2.5, 1.1, 0, 'rgba(195,235,255,0.3)');
+    }
+    for (let i = 0; i < reeds.length; i++) {
+      const rd = reeds[i], bx = rd.x * W, by = rd.y * H, rh = rd.h * H, tx = bx + Math.sin(rd.ang) * rh, ty = by - Math.cos(rd.ang) * rh;
+      ctx.strokeStyle = '#183a36'; ctx.lineWidth = 2.6; ctx.beginPath(); ctx.moveTo(bx, by); ctx.quadraticCurveTo(bx + Math.sin(rd.ang) * rh * 0.4, by - rh * 0.55, tx, ty); ctx.stroke();
+      if (rd.tip) fillElli(tx, ty + 4, 3.2, 8, rd.ang * 0.6, '#3b2e2a');
+    }
+    for (let i = 0; i < mists.length; i++) {
+      const m = mists[i], mx = m.x * W, my = m.y * H + Math.sin(time * 0.7 + m.p) * 8, mr = m.r * W, mg = ctx.createRadialGradient(mx, my, 4, mx, my, mr);
+      mg.addColorStop(0, `rgba(${170 + glow * 45 | 0},${225 + glow * 25 | 0},245,${0.055 + glow * 0.04})`); mg.addColorStop(1, 'rgba(160,210,240,0)');
+      fillElli(mx, my, mr, mr * 0.28, 0, mg);
+    }
+  }
+
+  function drawTree(glow, wind) {
+    const tx = W * tree.x, by = H * tree.baseY, cy = H * tree.crownY, S = Math.min(W, H), sway = wind * 5 + Math.sin(time * 22) * treeShake * 7;
+    if (glow > 0.02) {
+      ctx.save(); ctx.globalCompositeOperation = 'lighter';
+      const ar = S * (0.28 + glow * 0.25), ag = ctx.createRadialGradient(tx, cy, S * 0.04, tx, cy, ar);
+      ag.addColorStop(0, `hsla(${swarmHue},95%,78%,${0.09 + glow * 0.42})`); ag.addColorStop(0.48, `rgba(120,235,215,${glow * 0.24})`);
+      ag.addColorStop(0.82, `rgba(255,175,230,${glow * 0.12})`); ag.addColorStop(1, 'rgba(100,200,255,0)');
+      fillCircle(tx, cy, ar, ag); ctx.restore();
+    }
+
+    const trG = ctx.createLinearGradient(tx - S * 0.06, by, tx + S * 0.06, by);
+    trG.addColorStop(0, `rgb(${24 + glow * 22 | 0},${20 + glow * 18 | 0},${28 + glow * 12 | 0})`);
+    trG.addColorStop(0.55, `rgb(${38 + glow * 32 | 0},${30 + glow * 24 | 0},${34 + glow * 14 | 0})`);
+    trG.addColorStop(1, `rgb(${20 + glow * 26 | 0},${22 + glow * 22 | 0},${30 + glow * 14 | 0})`);
+    ctx.fillStyle = trG; ctx.beginPath();
+    ctx.moveTo(tx - S * 0.10, by + S * 0.02); ctx.quadraticCurveTo(tx - S * 0.048, by - S * 0.02, tx - S * 0.036, by - S * 0.17);
+    ctx.quadraticCurveTo(tx - S * 0.032, by - S * 0.27, tx - S * 0.015 + sway * 0.3, cy + S * 0.02);
+    ctx.lineTo(tx + S * 0.02 + sway * 0.3, cy + S * 0.02); ctx.quadraticCurveTo(tx + S * 0.032, by - S * 0.26, tx + S * 0.038, by - S * 0.16);
+    ctx.quadraticCurveTo(tx + S * 0.055, by - S * 0.01, tx + S * 0.11, by + S * 0.022);
+    ctx.quadraticCurveTo(tx + S * 0.03, by - S * 0.005, tx, by + S * 0.018); ctx.quadraticCurveTo(tx - S * 0.04, by - S * 0.005, tx - S * 0.10, by + S * 0.02);
+    ctx.closePath(); ctx.fill();
+
+    ctx.strokeStyle = trG; ctx.lineCap = 'round';
+    for (let i = 0; i < branches.length; i++) {
+      const b = branches[i]; ctx.lineWidth = b[6] * S;
+      ctx.beginPath(); ctx.moveTo(tx + b[0] * S, by + b[1] * S); ctx.quadraticCurveTo(tx + b[2] * S + sway * 0.4, by + b[3] * S, tx + b[4] * S + sway * 0.8, by + b[5] * S); ctx.stroke();
+    }
+    for (let i = 0; i < foliage.length; i++) {
+      const f = foliage[i], fx = tx + f[0] * W + sway * (0.7 + (i % 3) * 0.2) + Math.sin(time * 1.4 + f[3]) * 3.5;
+      const fy = cy + f[1] * H + Math.cos(time * 1.2 + f[3]) * 2.5, fr = f[2] * S, lum = glow * (0.65 + 0.35 * Math.sin(time * 1.6 + f[3]));
+      const fg = ctx.createRadialGradient(fx, fy - fr * 0.2, fr * 0.12, fx, fy, fr);
+      fg.addColorStop(0, `rgb(${26 + lum * 78 | 0},${56 + lum * 108 | 0},${56 + lum * 56 | 0})`);
+      fg.addColorStop(0.7, `rgb(${16 + lum * 38 | 0},${40 + lum * 64 | 0},${44 + lum * 36 | 0})`);
+      fg.addColorStop(1, `rgba(${10 + lum * 20 | 0},${26 + lum * 36 | 0},${34 + lum * 24 | 0},0.94)`);
+      fillCircle(fx, fy, fr, fg);
+    }
+    for (let i = 0; i < 6; i++) {
+      const vx = tx + (-0.15 + i * 0.06) * W + sway * 0.7, vy = cy + 0.08 * H + (i % 2) * 16, len = 26 + (i % 3) * 14;
+      const tipX = vx + Math.sin(time * 1.8 + i) * 7 + wind * 8;
+      ctx.strokeStyle = `rgba(${85 + glow * 120 | 0},${165 + glow * 80 | 0},${135 + glow * 60 | 0},${0.35 + glow * 0.4})`;
+      ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(vx, vy); ctx.quadraticCurveTo(vx + wind * 4, vy + len * 0.5, tipX, vy + len); ctx.stroke();
+      fillCircle(tipX, vy + len, 2.3 + glow * 1.5, `rgba(220,255,190,${0.4 + glow * 0.55})`);
+    }
+  }
+
+  function drawFireflies(behind) {
+    ctx.save();
+    for (let i = 0; i < fireflies.length; i++) {
+      const f = fireflies[i];
+      if ((Math.sin(f.ang) < -0.15 && f.launch > 0.75) !== behind) continue;
+      const pu = 0.42 + 0.58 * (0.5 + 0.5 * Math.sin(f.blinkP)), hue = f.sp.rainbow ? (time * 95 + f.hueOff) % 360 : f.sp.h;
+
+      if (f.trail.length > 2) {
+        ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round';
+        for (let k = 1; k < f.trail.length; k++) {
+          const t = k / f.trail.length;
+          ctx.strokeStyle = `hsla(${hue},${f.sp.s}%,${f.sp.l}%,${t * t * 0.42 * pu})`; ctx.lineWidth = (1.1 + t * 2.8) * f.size;
+          ctx.beginPath(); ctx.moveTo(f.trail[k - 1].x, f.trail[k - 1].y); ctx.lineTo(f.trail[k].x, f.trail[k].y); ctx.stroke();
+        }
+      }
+
+      ctx.globalCompositeOperation = 'lighter';
+      const gr = (15 + pu * 14) * f.size; ctx.globalAlpha = 0.55 + pu * 0.45;
+      ctx.drawImage(getGlow(hue, f.sp.s, f.sp.l), f.x - gr, f.y - gr, gr * 2, gr * 2);
+
+      const sh = f.sp.shape;
+      if (sh === 'star' || sh === 'spark' || sh === 'prism') {
+        const sr = (7 + pu * 7) * f.size; ctx.strokeStyle = `hsla(${hue},100%,92%,${0.5 + pu * 0.45})`; ctx.lineWidth = 1.4;
+        ctx.beginPath(); ctx.moveTo(f.x - sr, f.y); ctx.lineTo(f.x + sr, f.y); ctx.moveTo(f.x, f.y - sr); ctx.lineTo(f.x, f.y + sr); ctx.stroke();
+      } else if (sh === 'ring') {
+        ctx.strokeStyle = `hsla(${hue},100%,84%,${0.35 + pu * 0.4})`; ctx.lineWidth = 1.3;
+        ctx.beginPath(); ctx.arc(f.x, f.y, (6 + pu * 5) * f.size, 0, TAU); ctx.stroke();
+      } else if (sh === 'drop') fillElli(f.x, f.y + 3 * f.size, 3.2 * f.size, 5.2 * f.size, 0, `hsla(${hue},100%,86%,${0.45 + pu * 0.35})`);
+      else if (sh === 'lantern') fillCircle(f.x, f.y + 4.5 * f.size, 2.4 * f.size, `hsla(${hue},100%,84%,${0.5 + pu * 0.35})`);
+      else if (sh === 'petal') {
+        ctx.fillStyle = `hsla(${hue},100%,86%,${0.45 + pu * 0.35})`;
+        fillElli(f.x - 4 * f.size, f.y - 2, 4.2 * f.size, 2.5 * f.size, -0.5);
+        fillElli(f.x + 4 * f.size, f.y - 2, 4.2 * f.size, 2.5 * f.size, 0.5);
+      }
+
+      ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 0.86;
+      const fl = Math.sin(f.wingP) * 0.55;
+      ctx.fillStyle = `hsla(${hue},85%,95%,0.48)`;
+      fillElli(f.x - 3.6 * f.size, f.y - 2.6 * f.size, 4.2 * f.size, 2 * f.size, -0.55 + fl);
+      fillElli(f.x + 3.6 * f.size, f.y - 2.6 * f.size, 4.2 * f.size, 2 * f.size, 0.55 - fl);
+      fillCircle(f.x, f.y, (2.3 + pu * 1.4) * f.size, `hsla(${hue},100%,94%,1)`);
+    }
+    ctx.restore();
+  }
+
+  function drawFace(fx, fy, happy, blink, a, wide = false) {
+    const gap = wide ? 6 : 3.8;
+    ctx.fillStyle = happy ? 'rgba(255,140,175,0.65)' : 'rgba(255,155,180,0.35)';
+    fillElli(fx - gap - 1, fy + 4.5, 3.6, 2.2); fillElli(fx + gap + 1, fy + 4.5, 3.6, 2.2);
+    ctx.strokeStyle = '#241a18'; ctx.fillStyle = '#241a18'; ctx.lineWidth = 2.1; ctx.lineCap = 'round';
+    if (happy) {
+      for (let e = -1; e <= 1; e += 2) { ctx.beginPath(); ctx.arc(fx + e * gap, fy + 1.5, 3.2, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke(); }
+    } else if (blink) {
+      for (let e = -1; e <= 1; e += 2) { ctx.beginPath(); ctx.moveTo(fx + e * gap - 2.8, fy); ctx.lineTo(fx + e * gap + 2.8, fy); ctx.stroke(); }
+    } else {
+      const ly = Math.max(-1.4, Math.min(0.6, (a.ly - a.ty) * 3));
+      for (let e = -1; e <= 1; e += 2) {
+        const ex = fx + e * gap;
+        fillCircle(ex, fy + ly * 0.5, 2.7, '#241a18'); fillCircle(ex + 0.8, fy - 0.9 + ly * 0.5, 1.0, '#fff');
+      }
+    }
+    if (!wide) { ctx.beginPath(); ctx.arc(fx + 2, fy + 4.5, 2.6, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke(); }
+  }
+
+  function drawAnimal(a) {
+    if (fireflies.length < a.thresh) return;
+    const x = a.x * W, hop = a.joy > 0 ? Math.abs(Math.sin(a.joy * Math.PI * 2.5)) * 16 : 0;
+    const bob = !a.arrived ? Math.abs(Math.sin(time * 9 + a.p)) * 5 : 0;
+    const y = a.ty * H - hop - bob, br = 1 + Math.sin(time * 2.4 + a.p) * 0.032, s = Math.min(W, H) * 0.00125 * a.size;
+    const happy = a.joy > 0.1 || fireflies.length >= 44, bl = a.blink < 0 && !happy;
+    const ear = Math.sin(time * 3.1 + a.p) * 0.12 + (a.joy > 0 ? Math.sin(time * 16) * 0.18 : 0);
+    const tail = Math.sin(time * 4.2 + a.p) * 0.28 + (a.joy > 0 ? Math.sin(time * 14) * 0.35 : 0);
+
+    ctx.save(); ctx.translate(x, y);
+    if (!a.fly) fillElli(0, hop + bob + 2 * s, 24 * s, 6 * s, 0, 'rgba(4,10,16,0.36)');
+    ctx.scale(a.dir * s * (2 - br), s * br);
+
+    if (a.kind === 'bunny') {
+      fillCircle(-18, -10, 7, '#f8f5ef'); fillElli(0, -14, 17, 15, 0, '#ece8e2');
+      for (let e = -1; e <= 1; e += 2) { ctx.save(); ctx.translate(4 + e * 5, -36); ctx.rotate(e * 0.18 + ear * e); fillElli(0, -14, 5.5, 15, 0, '#efeae2'); fillElli(0, -13, 2.7, 10, 0, '#f8b7c6'); ctx.restore(); }
+      fillCircle(6, -30, 14, '#f5f1ea'); drawFace(11, -31, happy, bl, a);
+    } else if (a.kind === 'fox') {
+      ctx.save(); ctx.translate(-16, -10); ctx.rotate(-0.35 + tail); fillElli(-12, -4, 17, 8, -0.2, '#e88246'); fillElli(-25, -7, 7, 5, -0.2, '#fff5e6'); ctx.restore();
+      fillElli(0, -14, 18, 14, 0, '#e88246'); fillElli(9, -14, 9, 10, 0, '#fff3df');
+      for (let e = -1; e <= 1; e += 2) {
+        ctx.save(); ctx.translate(6 + e * 7, -38); ctx.rotate(ear * e);
+        ctx.fillStyle = '#e88246'; ctx.beginPath(); ctx.moveTo(-6, 4); ctx.lineTo(0, -12); ctx.lineTo(6, 4); ctx.fill();
+        ctx.fillStyle = '#ffd6c2'; ctx.beginPath(); ctx.moveTo(-3, 2); ctx.lineTo(0, -7); ctx.lineTo(3, 2); ctx.fill(); ctx.restore();
+      }
+      fillElli(8, -30, 15, 13, 0, '#ef8d52'); fillElli(14, -26, 9, 6, 0, '#fff5e6'); drawFace(12, -31, happy, bl, a);
+    } else if (a.kind === 'owl') {
+      const wf = a.joy > 0 ? Math.sin(time * 22) * 0.45 : Math.sin(time * 2 + a.p) * 0.06;
+      for (let e = -1; e <= 1; e += 2) { ctx.save(); ctx.translate(e * 12, -18); ctx.rotate(-e * wf); fillElli(e * 2, 4, 7, 13, -e * 0.25, '#8b6d5c'); ctx.restore(); }
+      fillElli(0, -18, 16, 19, 0, '#a3826d'); fillElli(2, -14, 11, 13, 0, '#efe2cf');
+      ctx.fillStyle = '#8b6d5c'; ctx.beginPath(); ctx.moveTo(-11, -33); ctx.lineTo(-15, -42); ctx.lineTo(-4, -36); ctx.moveTo(11, -33); ctx.lineTo(15, -42); ctx.lineTo(4, -36); ctx.fill();
+      fillCircle(-5, -26, 6.2, '#fff7e6'); fillCircle(7, -26, 6.2, '#fff7e6'); drawFace(1, -26, happy, bl, a, true);
+      ctx.fillStyle = '#f5b841'; ctx.beginPath(); ctx.moveTo(-2, -23); ctx.lineTo(4, -23); ctx.lineTo(1, -18); ctx.fill();
+    } else if (a.kind === 'squirrel') {
+      ctx.save(); ctx.translate(-12, -10); ctx.rotate(tail * 0.7); fillElli(-10, -18, 11, 19, -0.3, '#c8764a'); fillElli(-8, -22, 6, 11, -0.3, '#e5a074'); ctx.restore();
+      fillElli(0, -13, 14, 13, 0, '#cf7d51'); fillElli(7, -13, 7, 9, 0, '#f7dfca');
+      fillCircle(6, -27, 12, '#cf7d51'); fillCircle(2, -38, 4.5); fillCircle(10, -38, 4.5); drawFace(10, -28, happy, bl, a);
+    } else if (a.kind === 'fawn') {
+      ctx.strokeStyle = '#c98e5c'; ctx.lineWidth = 4.5; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(-10, -12); ctx.lineTo(-10, 0); ctx.moveTo(8, -12); ctx.lineTo(8, 0); ctx.stroke();
+      fillElli(-2, -20, 20, 12, 0, '#d49a68'); fillCircle(-9, -23, 2.5, '#fff3de'); fillCircle(-2, -25, 2.2); fillCircle(3, -21, 2.4);
+      fillElli(12, -32, 7, 15, 0.25, '#d49a68');
+      for (let e = -1; e <= 1; e += 2) { ctx.save(); ctx.translate(14 + e * 6, -49); ctx.rotate(e * 0.45 + ear * e); fillElli(0, -6, 4.5, 9, 0, '#d49a68'); ctx.restore(); }
+      fillElli(16, -43, 12, 10, 0, '#dca372'); drawFace(20, -44, happy, bl, a);
+    } else {
+      const clap = a.joy > 0 ? Math.sin(time * 18) * 5 : Math.sin(time * 2.2) * 1.5;
+      fillElli(0, -16, 20, 17, 0, '#8f6348'); fillElli(6, -15, 11, 11, 0, '#cfa788');
+      fillElli(15, -20 - clap, 6, 5, -0.3, '#8f6348'); fillElli(15, -12 + clap, 6, 5, 0.3);
+      fillCircle(-4, -44, 6); fillCircle(14, -44, 6); fillCircle(5, -34, 15, '#996b4f'); fillElli(12, -30, 8, 6, 0, '#dec0a4');
+      drawFace(10, -35, happy, bl, a);
+    }
+    ctx.restore();
+  }
+
+  function drawGrassAndParticles(glow) {
+    for (let i = 0; i < flowers.length; i++) {
+      const fl = flowers[i], sc = fl.sc * (0.9 + 0.12 * Math.sin(time * 2.2 + fl.p));
+      ctx.save(); ctx.translate(fl.x * W, fl.y * H); ctx.fillStyle = `hsla(${fl.h},95%,78%,0.85)`;
+      for (let p = 0; p < fl.pt; p++) { const a = (p / fl.pt) * TAU + Math.sin(time + fl.p) * 0.1; fillElli(Math.cos(a) * 4.5 * sc, Math.sin(a) * 4.5 * sc, 3.6 * sc, 2.2 * sc, a); }
+      fillCircle(0, 0, 2.4 * sc, '#fff9d6'); ctx.restore();
+    }
+    for (let i = 0; i < grass.length; i++) {
+      const g = grass[i], bx = g.x * W, by = g.y * H, gh = g.h * H, tipX = bx + Math.sin(g.ang) * gh, tipY = by - Math.cos(g.ang) * gh;
+      const cpX = bx + Math.sin(g.ang) * gh * 0.42, cpY = by - gh * 0.55;
+      ctx.fillStyle = `rgb(${12 + g.shade * 14 + glow * 18 | 0},${42 + g.shade * 38 + glow * 38 | 0},${36 + g.shade * 22 + glow * 16 | 0})`;
+      ctx.beginPath(); ctx.moveTo(bx - g.w, by + 6); ctx.quadraticCurveTo(cpX - g.w * 0.4, cpY, tipX, tipY);
+      ctx.quadraticCurveTo(cpX + g.w * 0.4, cpY, bx + g.w, by + 6); ctx.closePath(); ctx.fill();
+      if (g.hint) {
+        const inv = Math.max(0.28, 1 - tapCount * 0.08), pu = 0.4 + 0.6 * (0.5 + 0.5 * Math.sin(time * 2.6 + g.p)), rr = 14 + pu * 12 * inv;
+        ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = (0.35 + pu * 0.5) * inv;
+        ctx.drawImage(getGlow(84 + (i % 4) * 50, 100, 70), tipX + Math.sin(time * 1.9 + g.p) * 5 - rr, tipY + 12 + Math.cos(time * 2.3 + g.p) * 4 - rr, rr * 2, rr * 2);
+        ctx.restore();
+      }
+    }
+    for (let i = 0; i < drops.length; i++) {
+      const d = drops[i]; fillCircle(d.x, d.y, d.r, `hsla(${d.h},90%,86%,0.8)`); fillCircle(d.x - d.r * 0.3, d.y - d.r * 0.3, d.r * 0.35, 'rgba(255,255,255,0.9)');
+    }
+    ctx.save();
+    for (let i = 0; i < sparks.length; i++) {
+      const s = sparks[i]; ctx.globalAlpha = Math.max(0, s.life / s.max);
+      if (s.heart) {
+        ctx.save(); ctx.translate(s.x, s.y); ctx.rotate(s.rot); ctx.fillStyle = `hsla(${s.h},100%,76%,1)`;
+        ctx.beginPath(); ctx.moveTo(0, s.r * 0.4); ctx.bezierCurveTo(-s.r, -s.r * 0.4, -s.r * 0.6, -s.r * 1.15, 0, -s.r * 0.45);
+        ctx.bezierCurveTo(s.r * 0.6, -s.r * 1.15, s.r, -s.r * 0.4, 0, s.r * 0.4); ctx.fill(); ctx.restore();
+      } else {
+        ctx.globalCompositeOperation = 'lighter'; fillCircle(s.x, s.y, s.r, `hsla(${s.h},100%,85%,1)`); ctx.globalCompositeOperation = 'source-over';
+      }
+    }
+    ctx.restore();
+  }
+
+  function render() {
+    ctx.save(); ctx.scale(DPR, DPR);
+    const glow = Math.min(1, fireflies.length / 55);
+    const wind = Math.sin(time * 0.72) * 0.65 + Math.sin(time * 1.9 + 1.2) * 0.28 + Math.sin(time * 0.27) * 0.35;
+    drawSkyAndMoon(glow);
+    ctx.save();
+    ctx.translate(W * 0.5, H * 0.86); ctx.scale(camScale, camScale); ctx.translate(-W * 0.5, -H * 0.86);
+    drawGroundAndPond(glow);
+    drawFireflies(true);
+    drawTree(glow, wind);
+    for (let i = 0; i < animals.length; i++) drawAnimal(animals[i]);
+    drawFireflies(false);
+    drawGrassAndParticles(glow);
+    ctx.restore(); ctx.restore();
+  }
+
+  function loop(ts) {
+    if (!lastTs) lastTs = ts;
+    update(Math.min(0.05, (ts - lastTs) / 1000));
+    lastTs = ts;
+    render();
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
