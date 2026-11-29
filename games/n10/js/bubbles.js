@@ -58,9 +58,15 @@
       px = v[0] + c * dx - sn * dy; py = v[1] + sn * dx + c * dy;
     };
     sw(B.vort[0]); sw(B.vort[1]); sw(B.vort[2]);
+    const st = B.stageF || 0;
     const dx = px - 0.16, dy = py + 0.04;
-    const a = (1.7 + 0.6 * Math.sin(G.t * 0.045 + B.seed * 3)) * Math.exp(-(dx * dx + dy * dy) * 1.5), c = Math.cos(a), sn = Math.sin(a);
-    return [0.16 + c * dx - sn * dy, -0.04 + sn * dx + c * dy];
+    const a = (1.7 + 0.6 * Math.sin(G.t * 0.045 + B.seed * 3) + st * 0.55) * Math.exp(-(dx * dx + dy * dy) * 1.5), c = Math.cos(a), sn = Math.sin(a);
+    px = 0.16 + c * dx - sn * dy; py = -0.04 + sn * dx + c * dy;
+    if (st > 0) {
+      const ex = px + 0.25, ey = py + 0.2, b = -st * 0.35 * Math.exp(-(ex * ex + ey * ey) * 2.5), cb = Math.cos(b), sb = Math.sin(b);
+      px = -0.25 + cb * ex - sb * ey; py = -0.2 + sb * ex + cb * ey;
+    }
+    return [px, py];
   };
   // a tap pours fresh soap into the film: a new colour patch that keeps swirling for a long time
   BB.addDye = function (lx, ly) {
@@ -99,6 +105,11 @@
       B.rT = BB.targetR();
       B.r = U.damp(B.r, B.rT, 0.4, dt);
     }
+    const PAL = [[1, 1, 1, 0], [1.0, 0.8, 0.42, 0.8], [1.0, 0.55, 0.8, 0.8], [0.45, 0.88, 1.0, 0.8], [0.75, 0.55, 1.0, 0.8], [1.0, 0.68, 0.5, 0.85]];
+    const sg = B.stage || 0, pt = sg === 0 ? PAL[0] : PAL[1 + ((sg - 1) % 5)];
+    B.tint = B.tint || [1, 1, 1, 0];
+    for (let i = 0; i < 4; i++) B.tint[i] = U.damp(B.tint[i], pt[i], 1.2, dt);
+    B.stageF = U.damp(B.stageF || 0, Math.min(sg, 6), 0.8, dt);
     for (let i = 0; i < 3; i++) {
       B.dyeAge[i] += dt;
       const d = B.dye[i];
@@ -144,6 +155,7 @@
       B.vort[i][2] += B.vspin[i] * dt;
       B.vspin[i] *= Math.exp(-dt / 3.5);
       B.vort[i][2] *= Math.exp(-dt / 90);
+      B.vort[i][2] = U.clamp(B.vort[i][2], -3.2, 3.2);
     }
     // ---- film thins over time ----
     if (B.state === 'ok') {
@@ -480,7 +492,7 @@
     f.dead = true;
     BB.burst(f, { tap: how === 'tap' });
     G.audio.play('pop', { v: how === 'tap' ? 0.7 : 0.4, p: 1.1 + 18 / Math.max(10, f.r) * 0.25 });
-    if (how === 'tap') { G.outcome('free:burst'); G.emit('freeBurst', f); }
+    if (how === 'tap') { G.outcome('free:burst'); G.emit('freeBurst', f); G.world.onBurst(f.x, f.y, f.r, 'free'); }
     if (f.contents && f.contents.length) G.world.popComp({ x: f.x, y: f.y, r: f.r, vx: f.vx, vy: f.vy, contents: f.contents }, 'free');
   };
   BB.updateFrees = function (dt) {
@@ -504,8 +516,13 @@
     U.removeIf(BB.frees, (f) => f.dead);
   };
   BB.freeAt = function (x, y, pad) {
-    for (const f of BB.frees) if (!f.dead && U.dist(x, y, f.x, f.y) < f.r + (pad || 0)) return f;
-    return null;
+    let best = null, bd = 1e9;
+    for (const f of BB.frees) {
+      if (f.dead) continue;
+      const d = U.dist(x, y, f.x, f.y);
+      if (d < f.r + (pad || 0) && d - f.r < bd) { bd = d - f.r; best = f; }
+    }
+    return best;
   };
 
   /* ================= bursting (はじける) ================= */
@@ -604,9 +621,10 @@
       BB.addComp(comp);
       G.outcome('berry:bubble');
     } else {
-      BB.addFree(p.x, p.y, U.rand(-20, 20), -30, U.rand(17, 22));
-      G.audio.play('chime', { i: 1 });
+      BB.burst({ x: p.x, y: p.y, r: Math.max(16, p.r * 1.3), seed: b.ph }, { tap: true });
+      G.audio.play('pop', { v: 0.7, p: 1.5 });
       G.outcome('berry:tap');
+      G.world.onBurst(p.x, p.y, p.r, 'berry');
     }
     G.audio.play('pop', { v: 0.25, p: 1.8 });
     for (let i = 0; i < 5; i++) G.fx.spark(p.x, p.y, [1, 0.85, 1]);
@@ -686,7 +704,7 @@
     R.beginBubbles();
     const irid = U.clamp(0.72 + 0.25 * G.vivid + 0.35 * (1 - Math.min(1, B.thick)), 0, 1.15);
     R.drawBubble(bubParams(B, {
-      thick: 0.3 + 0.7 * Math.min(1.3, Math.max(0.02, B.thick)), irid, vort: B.vort, dye: B.dye, pop: B.state === 'pop' ? B.pop : null,
+      thick: 0.3 + 0.7 * Math.min(1.3, Math.max(0.02, B.thick)), irid: Math.min(1.35, irid + Math.min(B.stage || 0, 6) * 0.04), vort: B.vort, dye: B.dye, tint: B.tint, stage: B.stageF || 0, pop: B.state === 'pop' ? B.pop : null,
     }));
     // hanging drip at the bottom
     if (B.state === 'ok' && B.drip > 0.08) {
