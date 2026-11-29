@@ -67,7 +67,11 @@
     G.idleT = 0; G.inputCount++;
     if (G.hint) G.hint.a = 0;
     const comp = G.bubbles.compAt(p.x, p.y, 14);
-    I.pointers[e.pointerId] = { id: e.pointerId, x: p.x, y: p.y, x0: p.x, y0: p.y, lx: p.x, ly: p.y, t0: performance.now(), lt: performance.now(), vx: 0, vy: 0, moved: false, mode: null, comp };
+    const B = G.bub;
+    const onBubble = !comp && B.state === 'ok' && U.dist(p.x, p.y, B.x, B.y) < B.r * 0.92 && !G.chars.residentNear(p.x, p.y, 36);
+    let cloud = null;
+    if (!comp && !onBubble) for (const cl of G.sky.clouds) if (cl.kind !== 'bank' && !cl.rainCloud && cl.contains(p.x, p.y, 6)) { cloud = cl; break; }
+    I.pointers[e.pointerId] = { id: e.pointerId, x: p.x, y: p.y, x0: p.x, y0: p.y, lx: p.x, ly: p.y, t0: performance.now(), lt: performance.now(), vx: 0, vy: 0, moved: false, mode: null, comp, onBubble, cloud };
     try { fxc.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
   }
   function onMove(e) {
@@ -83,10 +87,30 @@
     G.idleT = 0;
     if (!P.moved && U.dist(p.x, p.y, P.x0, P.y0) > 14) {
       P.moved = true;
-      if (P.comp && G.bubbles.comps.indexOf(P.comp) >= 0) { P.mode = 'carry'; G.bubbles.holdComp(P.comp, P.id); }
-      else { P.mode = 'wind'; G.stats.drags++; }
+      G.stats.drags++;
+      if (P.comp && G.bubbles.comps.indexOf(P.comp) >= 0) { P.mode = 'carry'; G.bubbles.holdComp(P.comp, P.id); G.outcome('drag:carry'); }
+      else if (P.onBubble && G.bub.state === 'ok' && !G.bub.grab) {
+        P.mode = 'grab'; G.bub.grab = { x: p.x, y: p.y, pid: P.id, ox: P.x0 - G.bub.x, oy: P.y0 - G.bub.y };
+        G.chars.riderEmo('hold', 1.5, 3); G.audio.play('boing', { v: 0.3, p: 0.8 }); G.outcome('drag:grab');
+      } else if (P.cloud) { P.mode = 'cloud'; P.cloud.squishV += 1; G.outcome('drag:cloud'); }
+      else { P.mode = 'wind'; G.outcome('drag:wind'); }
     }
     if (P.mode === 'wind') G.world.dragWind(p.x, p.y, P.vx, P.vy);
+    else if (P.mode === 'grab' && G.bub.grab) {
+      const gb = G.bub.grab; gb.x = p.x - gb.ox * 0.5; gb.y = p.y - gb.oy * 0.5;
+      // the film gets stirred where the finger holds it
+      if (Math.random() < 0.15) G.bubbles.addVortex(U.clamp(gb.ox / G.bub.r, -0.9, 0.9), U.clamp(gb.oy / G.bub.r, -0.9, 0.9), U.clamp((P.vx * gb.oy - P.vy * gb.ox) / (G.bub.r * 300), -2, 2), 0.4);
+    } else if (P.mode === 'cloud') {
+      const cl = P.cloud;
+      // the puffs near the finger stretch toward it
+      for (const pf of cl.puffs) {
+        const q = cl.puffPos(pf);
+        const d = U.dist(q.x, q.y, P.x0, P.y0);
+        if (d < cl.w * 0.45) { const f = 1 - d / (cl.w * 0.45); pf.dx += (p.x - P.x0) * f * 0.06; pf.dy += (p.y - P.y0) * f * 0.06; pf.vx = 0; pf.vy = 0; }
+      }
+      P.x0 += (p.x - P.x0) * 0.06; P.y0 += (p.y - P.y0) * 0.06;
+      P.stretch = U.dist(p.x, p.y, cl.x, cl.y);
+    }
   }
   function onUp(e) {
     const P = I.pointers[e.pointerId];
@@ -94,156 +118,193 @@
     e.preventDefault();
     G.audio.init();
     if (P.mode === 'carry') G.bubbles.dropHeld(P.id);
+    else if (P.mode === 'grab') {
+      const B = G.bub; B.grab = null;
+      G.bubbles.impulse(B, Math.atan2(P.vy, P.vx), 0.3); B.vx += P.vx * 0.12; B.vy += P.vy * 0.12;
+      // where you put it, it stays for a while: the air calms down around it
+      G.world.pref = { x: U.clamp(P.vx * 0.02, -8, 8), y: U.clamp(P.vy * 0.02, -6, 6) }; G.world.prefT = 7;
+      G.gust.x = 0; G.gust.y = 0; G.stamps.length = 0; G.wind.x *= 0.3; G.wind.y *= 0.3;
+      G.audio.play('boing', { v: 0.7 }); G.chars.riderEmo('whee', 1.6, 3);
+    } else if (P.mode === 'cloud') {
+      const cl = P.cloud;
+      if ((P.stretch || 0) > cl.w * 0.55) G.world.splitCloud(cl, P.x, P.y);
+      else { cl.squishV += 2; G.audio.play('cloudBounce', { v: 0.4 }); }
+    }
     else if (!P.moved && performance.now() - P.t0 < 700) tap(P.x0, P.y0);
     delete I.pointers[e.pointerId];
   }
   fxc.addEventListener('pointerdown', onDown, { passive: false });
   fxc.addEventListener('pointermove', onMove, { passive: false });
   fxc.addEventListener('pointerup', onUp, { passive: false });
-  fxc.addEventListener('pointercancel', (e) => { const P = I.pointers[e.pointerId]; if (P && P.mode === 'carry') G.bubbles.dropHeld(P.id); delete I.pointers[e.pointerId]; });
+  fxc.addEventListener('pointercancel', (e) => { const P = I.pointers[e.pointerId]; if (P && P.mode === 'carry') G.bubbles.dropHeld(P.id); if (P && P.mode === 'grab') G.bub.grab = null; delete I.pointers[e.pointerId]; });
   ['touchstart', 'touchmove', 'touchend', 'gesturestart', 'gesturechange', 'contextmenu', 'dblclick'].forEach((n) => document.addEventListener(n, (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false }));
   document.addEventListener('touchend', () => G.audio.init(), { passive: true });
   document.addEventListener('visibilitychange', () => { if (G.audio.ctx) { if (document.hidden) G.audio.ctx.suspend(); else G.audio.ctx.resume(); } });
 
-  /* ================= taps: every touch leaves something behind ================= */
+  /* ================= taps: every target answers in its own way ================= */
   G.lastTap = null;
+  // the girl turns to look at whatever was touched
+  const lookAt = (x, y) => { G.chars.interest = { x, y }; };
   function tap(x, y) {
     G.stats.taps++;
     const BB = G.bubbles, C = G.chars, T = G.town, Wd = G.world, B = G.bub, A = G.audio;
-    const done = (what) => { G.lastTap = { what, x, y, t: G.t }; G.outcome('tap:' + what); };
-    // companion: let it go
+    const done = (what) => { G.lastTap = { what, x, y, t: G.t }; G.outcome('tap:' + what); lookAt(x, y); return what; };
+    // a friend bubble: it bursts and lets its treasure fall
     const comp = BB.compAt(x, y, 12);
     if (comp) { BB.releaseComp(comp, 'tap'); return done('comp'); }
+    // a floating little bubble: it bursts (droplets fall, a ring lingers)
     const fr = BB.freeAt(x, y, 16);
-    if (fr) {
-      if (BB.comps.length < 14) { BB.joinFree(fr); G.fx.trail(x, y, BB.comps[BB.comps.length - 1] || B, 'star'); }
-      else BB.popFree(fr);
-      return done('free');
-    }
+    if (fr) { BB.popFree(fr, 'tap'); return done('free'); }
     const it = Wd.itemAt(x, y, 18);
     if (it) {
       if (!BB.giveToComps(it.kind, it.x, it.y)) { const c = BB.newComp(it.x, it.y, [it.kind]); BB.addComp(c); }
       it.dead = true;
       return done('item');
     }
-    const dr = BB.dropAt(x, y, 18);
-    if (dr) { dr.mode = 'home'; dr.age = 0; A.play('plip', { v: 0.5, p: 1.2 }); G.fx.ring(dr.x, dr.y, 24, [0.8, 0.9, 1]); return done('drop'); }
     const be = BB.berryAt(x, y, 14);
     if (be) { BB.pickBerry(be.c, be.b, false); return done('berry'); }
     if (C.kiteAt(x, y)) {
       if (C.kiteReturn('tap')) return done('kite');
-      if (C.kite.state === 'fly') { C.kite.vy = -60; A.play('boing', { v: 0.3, p: 1.6 }); C.resReact(C.kid, 'laugh', 1.6); return done('kiteTug'); }
+      if (C.kite.state === 'fly') { C.kite.loop = 1; A.play('boing', { v: 0.3, p: 1.6 }); C.resReact(C.kid, 'laugh', 1.6); return done('kiteTug'); }
     }
-    for (const cl of G.sky.clouds) {
-      if (cl.face && cl.contains(x, y, 10)) {
-        cl.poke(x, y, 0, 60, 50); cl.squishV += 2;
-        Wd.cheer(cl, 1); A.play('cloudBounce', { v: 0.5 });
-        return done('raincloud');
-      }
-    }
-    // perched birds
-    for (const b of C.birds) {
-      if (b.state === 'perch' && U.dist(x, y, b.x, b.y - 8) < 24) { C.scareBirds(1); return done('bird'); }
-    }
-    // the ride bubble
-    if (U.dist(x, y, B.x, B.y) < B.r && B.state !== 'pop') {
-      const lx = (x - B.x) / B.r, ly = (y - B.y) / B.r;
-      if (B.thick < 0.12) { BB.popMain(lx, ly); return done('bubblePop'); }
-      BB.impulse(B, Math.atan2(ly, lx), 0.32);
-      BB.addVortex(lx, ly, U.rand(-2.5, 2.5), 0.4);
-      B.vx += -lx * 50; B.vy += -ly * 50;
-      B.tapTimes.push(G.t);
-      A.play('boing', { v: 0.6 });
-      G.fx.ring(x, y, 40, [1, 0.9, 1]);
-      const n = B.tapTimes.length;
-      const r = C.rider;
-      if (r.emo === 'sleepy') { C.riderEmo('surprise', 1.2, 2); setTimeout(() => C.riderEmo('joy', 2, 1), 1200); }
-      else if (n >= 5) C.riderEmo('grumpy', 3.2, 3);
-      else if (n === 3) C.riderEmo('laugh', 2, 2);
-      else C.riderEmo(U.pick(['wave', 'joy', 'whee']), 1.8, 2);
-      if (C.birds.some((b) => b.state === 'perch')) C.scareBirds(0.5 + n * 0.2);
-      return done('bubble');
-    }
-    if (C.cat && U.dist(x, y, C.cat.x, C.cat.y - 10) < 26) {
+    // people in the town (drawn on top, so they win over the big bubble)
+    const res = C.residentNear(x, y, 36);
+    if (res) { C.tapResident(res); return done(res.isKid ? 'kid' : 'resident'); }
+    if (C.cat && U.dist(x, y, C.cat.x, C.cat.y - 10) < 28) {
       const cat = C.cat;
       cat.pets = (cat.petT && G.t - cat.petT < 8) ? cat.pets + 1 : 1; cat.petT = G.t;
+      G.fx.heart(cat.x, cat.y - 24);
       if (cat.pets >= 4) { C.catReact('angry', 2.5); setTimeout(() => { const hs = T.fg.filter((h) => h !== cat.house && h.top); if (hs.length) C.placeCat(U.pick(hs)); C.catReact('grumpy', 2); }, 2400); }
       else C.catReact(cat.pets >= 3 ? 'joy' : 'love', 2.5);
       return done('cat');
     }
-    const res = C.residentNear(x, y, 30);
-    if (res) {
-      res.taps = (res.tapT && G.t - res.tapT < 6) ? (res.taps || 0) + 1 : 1; res.tapT = G.t;
-      if (res.isKid && C.kite.state !== 'fly') C.resReact(res, 'sad', 3);
-      else if (res.taps >= 5) C.resReact(res, 'grumpy', 3);
-      else if (res.wet > 0) C.resReact(res, 'wet', 2);
-      else { const seq = ['wave', 'joy', 'laugh', 'clap']; C.resReact(res, seq[(res.taps - 1) % 4], 2.2); if (res.taps >= 2) { res.wand = true; res.wandT = 4; } }
-      return done('resident');
+    // the girl inside the bubble
+    if (C.riderHit(x, y)) { C.tapRider(); return done('rider'); }
+    for (const b of C.birds) {
+      if (b.state === 'perch' && U.dist(x, y, b.x, b.y - 8) < 24) { C.scareBirds(1); return done('bird'); }
+    }
+    // the soap film of the big bubble
+    if (U.dist(x, y, B.x, B.y) < B.r && B.state !== 'pop') {
+      const lx = (x - B.x) / B.r, ly = (y - B.y) / B.r;
+      if (B.thick < 0.3 || B.state === 'inflate' && false) { BB.popMain(lx, ly); C.riderEmo('surprise', 1.4, 5); return done('bubblePop'); }
+      BB.impulse(B, Math.atan2(ly, lx), 0.34);
+      BB.addDye(lx, ly);
+      BB.addVortex(lx, ly, (Math.random() < 0.5 ? -1 : 1) * U.rand(2.2, 3.2), 0.36);
+      B.thick -= 0.04;   // every poke thins the film a little: it gets more colourful... and more fragile
+      B.vx += -lx * 40; B.vy += -ly * 40;
+      B.tapTimes.push(G.t);
+      A.play('boing', { v: 0.6 });
+      G.fx.ring(x, y, 46, [1, 0.88, 1]);
+      for (let i = 0; i < 8; i++) { const a = i / 8 * 6.283; G.fx.add({ x, y, vx: Math.cos(a) * 80, vy: Math.sin(a) * 80, life: 0.6, size: 12, size1: 0, spr: 'spark', col: [[1, 0.6, 0.9], [0.6, 0.9, 1], [1, 0.95, 0.5], [0.6, 1, 0.75]][i % 4], add: 1, drag: 2.5 }); }
+      const n = B.tapTimes.length;
+      if (C.rider.emo === 'sleepy') { C.riderEmo('surprise', 1.2, 3); setTimeout(() => C.riderEmo('joy', 2, 2), 1200); }
+      else if (n >= 5) C.riderEmo('nervous', 2.4, 3);
+      else C.riderEmo(B.thick < 0.45 ? 'nervous' : 'amazed', 1.6, 2);
+      if (C.birds.some((b) => b.state === 'perch')) C.scareBirds(0.5 + n * 0.2);
+      return done('bubble');
     }
     const h = T.houseAt(x, y);
     if (h) {
       h.knockTs = (h.knockTs || []).filter((tt) => G.t - tt < 7); h.knockTs.push(G.t);
-      const lit = T.lightHouse(h, 1);
+      h.knocks = (h.knocks || 0) + 1;
       A.play('door'); A.play('chime', { i: 2 + (h.id % 5), v: 0.5 });
-      G.fx.ring(x, y, 20, [1, 0.9, 0.7]);
+      G.fx.ring(x, y, 30, [1, 0.9, 0.7]);
+      // the house wakes up step by step: lights -> flower boxes -> string lights -> roof garden
+      const stage = h.knocks;
+      if (stage === 1) { T.lightHouse(h); for (const w of h.windows) { w.lit = 1; G.fx.add({ x: w.x, y: w.y, life: 0.6, size: w.w * 2, size1: w.w * 7, spr: 'glow', col: [1, 0.85, 0.5], a: 0.8, add: 1 }); } }
+      else if (stage === 2) { h.flowerBox = 1; A.play('grow'); }
+      else if (stage === 3) { h.fairy = 1; A.play('light'); }
+      else if (stage === 4) { h.roofGarden = 1; A.play('grow'); }
+      for (let i = 0; i < 6; i++) G.fx.spark(h.x + U.rand(-h.w / 2, h.w / 2), h.y - h.hw * U.rand(0.2, 1.2), [1, 0.9, 0.6]);
+      G.outcome('house:' + Math.min(stage, 5));
       const r = h.resident;
       if (r) {
         if (h.knockTs.length >= 4) C.resReact(r, 'angry', 3);
         else if (r.state !== 'out') C.resReact(r, h.knockTs.length > 1 ? 'curious' : 'wave', 2.2);
-        else C.resReact(r, U.pick(['joy', 'wave', 'clap']), 2);
-      } else if (!lit) {
-        for (const w of h.windows) { w.lit = 0.2; }
-      }
+        else C.tapResident(r);
+      } else C.windowWave(h);
       return done('house');
     }
     const tr = T.treeAt(x, y, 8);
     if (tr) {
+      tr.taps = (tr.taps || 0) + 1;
       if (tr.kite) { C.kiteReturn('tree'); }
-      for (let i = 0; i < 5; i++) G.fx.add({ x: tr.x + U.rand(-tr.r, tr.r), y: tr.y + U.rand(-tr.r, tr.r) * 0.5, vx: U.rand(-30, 30), vy: U.rand(-20, 10), life: 2.5, size: 7, spr: tr.blossom ? 'petal' : 'leaf', grav: 40, drag: 1, vr: U.rand(-3, 3) });
-      if (tr.blossom) for (let i = 0; i < 3; i++) Wd.addItem('petal', tr.x + U.rand(-10, 10), tr.y - 10, { vy: -40, life: 25 });
-      if (tr.fruit) { const r = C.residentNear(tr.x, tr.base, 220); if (r) C.resReact(r, 'joy', 2); }
+      for (let i = 0; i < 7; i++) G.fx.add({ x: tr.x + U.rand(-tr.r, tr.r), y: tr.y + U.rand(-tr.r, tr.r) * 0.5, vx: U.rand(-40, 40), vy: U.rand(-30, 10), life: 2.5, size: 7, spr: tr.blossom ? 'petal' : 'leaf', grav: 40, drag: 1, vr: U.rand(-3, 3) });
+      if (tr.taps === 2) { tr.blossom = 1; A.play('sparkle'); G.outcome('tree:blossom'); }
+      else if (tr.taps === 3) { tr.fruit = 1; A.play('grow'); G.outcome('tree:fruit'); }
+      else if (tr.taps >= 4) { for (let i = 0; i < 3; i++) Wd.addItem('petal', tr.x + U.rand(-10, 10), tr.y - 10, { vy: -40, life: 25 }); const r = C.residentNear(tr.x, tr.base, 260); if (r) C.resReact(r, 'joy', 2); G.outcome('tree:petals'); }
+      // a little bird flutters out
+      if (tr.taps === 1 && C.roofBirds.length < 18) { const b = C.roofBirds.find((q) => Math.random() < 0.3); if (b) { b.emo = 'surprise'; b.emoT = 1; } }
       tr.grow = Math.min(1, tr.grow + 0.12);
       A.play('fluff');
       return done('tree');
     }
     for (const cl of G.sky.clouds) {
-      if (cl.contains(x, y, 6)) {
-        cl.poke(x, y, 0, cl.kind === 'bank' ? 40 : 90, 55); cl.squishV += cl.kind === 'bank' ? 0.6 : 2.4;
-        A.play('cloudBounce', { v: 0.45 });
-        if ((cl.tapDropT || 0) < G.t) { cl.tapDropT = G.t + 1.2; const d = BB.addDrop(x, cl.y + 6, 0, 10, 'fall', 13); d.landY = 0; }
-        if (cl.rain > 0 && !cl.face) cl.rain += 2;
-        return done(cl.kind === 'bank' ? 'bank' : 'cloud');
-      }
+      if (cl.kind !== 'bank' && cl.contains(x, y, 10)) { Wd.tapCloud(cl, x, y); return done('cloud'); }
+    }
+    const dr = BB.dropAt(x, y, 18);
+    if (dr) { dr.mode = 'home'; dr.age = 0; A.play('plip', { v: 0.5, p: 1.2 }); G.fx.ring(dr.x, dr.y, 24, [0.8, 0.9, 1]); return done('drop'); }
+    for (const cl of G.sky.clouds) {
+      if (cl.kind === 'bank' && cl.contains(x, y, 4)) { Wd.tapCloud(cl, x, y); return done('bank'); }
     }
     if (y > 740) {
-      T.addFlower(x, y);
-      for (let i = 0; i < 4; i++) G.fx.spark(x, y - 6, [1, 0.95, 0.8]);
-      A.play('grow', { v: 0.4 });
+      // the ground: a flower; tapping the same spot again makes it grow on (flower -> bush -> tree)
+      let near = null;
+      for (const f of T.flowers) if (U.dist(f.x, f.y, x, y) < 26 && (!near || f.s > near.s)) near = f;
+      if (near && near.s < T.scaleAt(near.y) * 2.6) { near.s *= 1.35; near.grow = 0.5; G.outcome('ground:bigger'); }
+      else if (near) { T.plants.push({ x: near.x, y: near.y, s: T.scaleAt(near.y) * 1.3, type: U.pick(['blossom', 'tree', 'glowflower']), grow: 0, growT: 3, kind: near.kind }); G.outcome('ground:tree'); }
+      else T.addFlower(x, y, null, T.scaleAt(y) * 1.6);
+      for (let i = 0; i < 6; i++) G.fx.spark(x, y - 6, [1, 0.95, 0.8]);
+      G.fx.ring(x, y, 20, [1, 1, 0.85]);
+      A.play('grow', { v: 0.5 });
       return done('ground');
     }
-    BB.addFree(x, y, U.rand(-10, 10), -12, U.rand(17, 25));
-    A.play('tap', { v: 0.8, p: 0.9 + Math.random() * 0.3 });
+    // empty sky: call the ride bubble over to here (and at dusk, a star lights up where you touched)
+    Wd.steerTo(x, y);
+    if (G.phase > 0.55 && y < 520) { G.sky.addStar(x, y, x, y, true); A.play('twinkle'); G.outcome('sky:star'); }
     return done('sky');
   }
   G.tap = tap;
 
   /* ================= hints (pictures only) ================= */
   G.hint = { a: 0, t: 0, kind: 'drag', x0: 0, y0: 0, x1: 0, y1: 0 };
+  // after a quiet moment the hand points at something not yet touched, so the child discovers each kind of answer
+  function hintTarget() {
+    const B = G.bub, C = G.chars, T = G.town;
+    const tried = (w) => G.stats.outcomes['tap:' + w];
+    const list = [];
+    const res = C.residents.find((r) => r.state === 'out' && r.out > 0.9);
+    if (res && !tried('resident')) list.push(() => ({ x: res.x, y: res.y - res.h * 0.6 }));
+    if (!tried('rider') && B.state === 'ok') list.push(() => { const rp = C.riderPos(); return { x: B.x, y: rp.feetY - rp.h * 0.55 }; });
+    const cl = G.sky.cushions().find((c) => !c.rainCloud && c.x > 120 && c.x < G.W - 120 && U.dist(c.x, c.y, B.x, B.y) > B.r + 60);
+    if (cl && !tried('cloud')) list.push(() => ({ x: cl.x, y: cl.y + cl.top * 0.4 }));
+    if (!tried('bubble') && B.state === 'ok') list.push(() => ({ x: B.x - B.r * 0.45, y: B.y - B.r * 0.45 }));
+    const f = G.bubbles.frees.find((q) => !q.dead);
+    if (f && !tried('free')) list.push(() => ({ x: f.x, y: f.y }));
+    const h = T.fg.find((q) => !q.resident || q.resident.state !== 'out');
+    if (h && !tried('house')) list.push(() => ({ x: h.x, y: h.y - h.hw * 0.5 }));
+    if (G.bubbles.comps.length && !tried('comp')) list.push(() => { const c = G.bubbles.comps[G.bubbles.comps.length - 1]; return c ? { x: c.x, y: c.y } : null; });
+    if (!tried('sky')) list.push(() => ({ x: B.x < G.W / 2 ? G.W * 0.78 : G.W * 0.22, y: 150 }));
+    if (!list.length) {
+      const pool = [() => { const r = U.pick(C.residents.filter((q) => q.state === 'out')); return r ? { x: r.x, y: r.y - r.h * 0.6 } : null; }, () => ({ x: B.x - B.r * 0.4, y: B.y - B.r * 0.4 })];
+      return U.pick(pool);
+    }
+    return list[0];
+  }
   function updateHint(dt) {
     const h = G.hint;
     h.t += dt;
     let want = null;
     const B = G.bub;
     if (G.inputCount === 0 && G.playT > 4) want = { kind: 'drag', x0: B.x - B.r * 1.3, y0: B.y + B.r * 0.2, x1: B.x - B.r * 0.2, y1: B.y + B.r * 0.1 };
-    else if (G.idleT > 14) {
-      const it = G.chars.interest;
-      if (G.bubbles.comps.length && G.idleT > 20) { const c = G.bubbles.comps[G.bubbles.comps.length - 1]; want = { kind: 'tap', x0: c.x, y0: c.y }; }
-      else if (it && it.x != null && it.y != null && it.y < 1000) want = { kind: 'tap', x0: it.x, y0: it.y + (it.face ? 0 : 0) };
-      else want = { kind: 'drag', x0: G.W * 0.25, y0: 520, x1: G.W * 0.55, y1: 480 };
-    }
+    else if (G.idleT > 10 && G.inputCount > 0) {
+      if (!h.get || h.a < 0.02) h.get = hintTarget();
+      const p = h.get && h.get();
+      if (p) want = { kind: 'tap', x0: p.x, y0: p.y };
+    } else h.get = null;
     if (want) {
       if (h.kind !== want.kind || h.a < 0.02) { Object.assign(h, want); h.t = 0; }
-      else { h.x0 = U.lerp(h.x0, want.x0, dt * 2); h.y0 = U.lerp(h.y0, want.y0, dt * 2); if (want.x1 != null) { h.x1 = want.x1; h.y1 = want.y1; } }
+      else { h.x0 = U.lerp(h.x0, want.x0, Math.min(1, dt * 4)); h.y0 = U.lerp(h.y0, want.y0, Math.min(1, dt * 4)); if (want.x1 != null) { h.x1 = want.x1; h.y1 = want.y1; } }
       h.a = Math.min(1, h.a + dt * 1.5);
     } else h.a = Math.max(0, h.a - dt * 3);
   }
@@ -262,6 +323,7 @@
     G.chars.updateResidents(dt);
     G.chars.updateBirds(dt);
     G.chars.updateKite(dt);
+    G.chars.updateExtras(dt);
     G.audio.update(dt);
     updateHint(dt);
   }
@@ -278,7 +340,7 @@
     G.bubbles.drawContents();
     G.bubbles.drawFilms();
     G.bubbles.drawMain();
-    G.world.drawItems(); G.world.drawPayloads(); G.fx.draw(); R.flushSprites();
+    G.world.drawItems(); G.world.drawPayloads(); G.world.drawRemnants(); G.fx.draw(); R.flushSprites();
     // 2D overlay: characters
     const sx = fxc.width / G.W, sy = fxc.height / G.H;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -286,6 +348,7 @@
     ctx.setTransform(sx, 0, 0, sy, 0, 0);
     const C = G.chars;
     C.drawProps(ctx);
+    C.drawExtras(ctx);
     C.drawKite(ctx);
     C.drawResidents(ctx);
     C.drawCat(ctx);
