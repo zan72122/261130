@@ -237,16 +237,20 @@ void main(){
   vec3 tan = vec3(0.88,0.58,0.30);
   vec3 soaked = vec3(0.80,0.45,0.16);
   float dent = texture(uGeo, vUV).r*0.425;
+  float lip = texture(uGeo, vUV).g*0.1;
   vec3 body = mix(custard, tan, 0.55 + 0.45*smoothstep(0.0,0.5,S));
   body = mix(body, soaked, smoothstep(0.45,1.0,S)*0.6);
   // fresh cut flesh: lighter, matte, tiny pores
-  float pores = smoothstep(0.75,0.95, vn(vUV*vec2(420.0,240.0)));
-  vec3 flesh = vec3(0.98,0.84,0.55) * (1.0 - pores*0.12);
-  body = mix(body, flesh, max(CUT*0.85, smoothstep(0.02,0.12,dent)*0.55));
+  float pores = smoothstep(0.8,0.97, vn(vUV*vec2(300.0,170.0)));
+  vec3 flesh = vec3(1.0,0.86,0.56) * (1.0 - pores*0.06);
+  float fleshK = max(CUT*0.9, smoothstep(0.02,0.1,dent)*0.7);
+  body = mix(body, flesh, fleshK);
   float ndl = dot(N,uKeyDir);
   float wrap = max(0.0,(ndl+0.3)/1.3);
   vec3 amb = mix(uAmbBot,uAmbTop,N.y*0.5+0.5);
-  float ao = (1.0 - smoothstep(0.0,0.25,dent)*0.3) * mix(0.82,1.0,smoothstep(0.0,0.45,vPos.y));
+  float ao = (1.0 - smoothstep(0.04,0.3,dent)*0.28) * mix(0.82,1.0,smoothstep(0.0,0.45,vPos.y)) * (1.0 + lip*1.5);
+  // fresh custard glows a little from inside (subsurface), so craters read as soft and light
+  ao += fleshK*0.12;
   vec3 ambW = amb*vec3(1.05,0.86,0.7);
   vec3 col = body*(uKeyCol*wrap*0.7 + uFillCol*vec3(1.05,0.9,0.85)*max(0.0,dot(N,uFillDir)+0.1)*0.42 + ambW*0.42)*ao;
   // jelly subsurface glow at grazing angles
