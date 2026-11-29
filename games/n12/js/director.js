@@ -312,6 +312,7 @@ function eventTick(dt) {
   if (armed.length >= 2 && G.W.night < 0.5) opts.push(['fight', 2]);
   if (armed.length >= 1 && G.stacks.filter(isBall).length < 6) opts.push(['selfbuild', 2]);
   if (G.prog.decor.window > 0.5) opts.push(['cat', 1]);
+  if (findFetch(awake)) opts.push(['fetch', 4]);
   let tot = 0; for (const o of opts) tot += o[1];
   let r = Math.random() * tot;
   for (const o of opts) {
@@ -331,18 +332,45 @@ function runEvent(k, awake, armed) {
     case 'fight': if (!cool('fight', 35)) return; startFight(armed); break;
     case 'selfbuild': selfBuild(armed); break;
     case 'cat': CR.cat.state = 'paw'; CR.cat.t = 0; CR.cat.pawT = 1.4; Snd.meow(1434); break;
+    case 'fetch': {
+      const f = findFetch(awake); if (!f) return;
+      const { st, it, side } = f;
+      const p = persp(it.y);
+      const c = clampGround(it.x - side * (st.parts[0].s * p * 0.4), it.y);
+      st.walk = { x: c[0], y: c[1], fetch: it, side };
+      st.bubble = { icon: { t: it.kind === 'twig' ? 'twig' : (it.kind === 'carrot' ? 'carrot' : it.kind), v: it.v }, t: 0, dur: 2 };
+      emote(st, 'ooh', 1.2);
+      logEv('fetch go ' + st.id);
+      break;
+    }
   }
+}
+// 落とした物を自分で拾いに行く
+function findFetch(awake) {
+  for (const st of awake) {
+    if (st.walk || st.talk) continue;
+    const I = st.items;
+    for (const it of G.items) {
+      if (it.state !== 'ground') continue;
+      const dd = Math.hypot(it.x - st.x, (it.y - st.y) * 1.5);
+      if (dd > 520) continue;
+      if (it.kind === 'hat' && !I.hat) return { st, it, side: it.x > st.x ? 1 : -1 };
+      if (it.kind === 'scarf' && !I.scarf) return { st, it, side: it.x > st.x ? 1 : -1 };
+      if (it.kind === 'twig' && hasArms(st) && (!I.armL || !I.armR)) return { st, it, side: I.armL ? 1 : -1 };
+    }
+  }
+  return null;
 }
 function gust() {
   G.W.gust = 1.2; Snd.wind(1);
   logEv('gust');
   const withHat = G.stacks.filter(s => s.awake && s.items.hat && !s.held && !hasFav(s) === false || (s.awake && s.items.hat && !s.held));
-  if (withHat.length && Math.random() < 0.75) {
+  if (withHat.length && Math.random() < 0.5) {
     const st = pick(withHat);
     setTimeout(() => {
       if (!st.items.hat) return;
       const it = detachItem(st, 'hat');
-      it.z = st.y - st.L.top; tossItem(it, rand(260, 380), rand(20, 70), rand(140, 220));
+      it.z = st.y - st.L.top; tossItem(it, rand(150, 250), rand(20, 60), rand(140, 200));
       emote(st, 'surprise', 0.9, { force: true });
       st.reachDir = 1;
       setTimeout(() => { if (!st.items.hat) emote(st, 'reach', 2.4, { force: true }); }, 900);
@@ -557,11 +585,16 @@ function drawHint(ctx) {
   ctx.globalAlpha = a;
   if (h.icon && m > 0.02) drawIcon(ctx, h.icon, x + 10, y - 26, 70);
   // てぶくろの手
-  ctx.fillStyle = 'rgba(255,255,255,0.92)'; ctx.strokeStyle = 'rgba(120,140,190,0.8)'; ctx.lineWidth = 3;
-  const press = k < 0.15 ? 1 - k / 0.15 * 0.3 : 0.7;
-  ctx.beginPath(); ctx.ellipse(x + 18, y + 34, 22 * press + 4, 26, -0.4, 0, TAU); ctx.fill(); ctx.stroke();
-  ctx.beginPath(); ctx.ellipse(x + 2, y + 18, 9, 18, -0.6, 0, TAU); ctx.fill(); ctx.stroke();
-  ctx.beginPath(); ctx.arc(x, y, 12 + (1 - press) * 20, 0, TAU); ctx.strokeStyle = 'rgba(255,255,255,0.7)'; ctx.stroke();
+  const press = k < 0.15 ? 1 - k / 0.15 * 0.25 : 0.75;
+  ctx.save(); ctx.translate(x + 6, y + 8); ctx.rotate(-0.35); ctx.scale((press + 0.25) * 1.5, (press + 0.25) * 1.5);
+  ctx.fillStyle = 'rgba(60,70,110,0.25)'; ctx.beginPath(); ctx.ellipse(6, 50, 26, 8, 0, 0, TAU); ctx.fill();
+  ctx.fillStyle = '#f6f4f0'; ctx.strokeStyle = 'rgba(110,128,180,0.9)'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(-16, 36); ctx.lineTo(-18, 6); ctx.quadraticCurveTo(-18, -24, 2, -26); ctx.quadraticCurveTo(22, -24, 20, 4); ctx.lineTo(18, 36); ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.ellipse(-22, 8, 7, 13, -0.5, 0, TAU); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#c85a4c'; ctx.fillRect(-19, 34, 40, 12); ctx.strokeRect(-19, 34, 40, 12);
+  ctx.restore();
+  ctx.strokeStyle = 'rgba(255,255,255,0.8)'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.arc(x, y - 22, 10 + (1 - press) * 40, 0, TAU); ctx.stroke();
   ctx.globalAlpha = 1;
 }
 

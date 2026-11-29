@@ -548,7 +548,7 @@ function drawBubble(ctx, st, L) {
   ctx.beginPath(); ctx.ellipse(x, y, s * 0.5, s * 0.38, 0, 0, TAU); ctx.fill();
   ctx.beginPath(); ctx.arc(x - side * s * 0.45, y + s * 0.42, s * 0.08, 0, TAU); ctx.fill(); ctx.stroke();
   ctx.beginPath(); ctx.arc(x - side * s * 0.62, y + s * 0.58, s * 0.05, 0, TAU); ctx.fill(); ctx.stroke();
-  drawIcon(ctx, b.icon, x, y, s * 0.62);
+  drawIcon(ctx, b.icon, x, y, s * 0.78);
   ctx.globalAlpha = 1;
 }
 function drawIcon(ctx, ic, x, y, s) {
@@ -716,13 +716,34 @@ function updateStack(st, dt) {
     const w = st.walk;
     const dx = w.x - st.x, dy = w.y - st.y, d = Math.hypot(dx, dy);
     w.t = (w.t || 0) + dt;
-    if (d < 6 || w.t > 8) st.walk = null;
+    if (d < 6 || w.t > 8) {
+      st.walk = null;
+      const it = w.fetch;
+      if (it && it.state === 'ground' && Math.hypot(it.x - st.x, it.y - st.y) < 220) {
+        attachItem(it, st, it.kind === 'carrot' ? 'head' : 'body', st.x + (it.kind === 'twig' ? (w.side || 1) * 50 : 0));
+        logEv('fetch ' + it.kind);
+      }
+    }
     else {
       A.walkPh += dt * 7;
       const step = Math.min(d, 26 * dt * st.energy);
       st.x += dx / d * step; st.y += dy / d * step;
       A.hop = Math.abs(Math.sin(A.walkPh)) * 10;
       if (Math.sin(A.walkPh) * Math.sin(A.walkPh - dt * 7) < 0) stampPrint(st.x, st.y, persp(st.y), 'hop');
+    }
+  }
+  // ---- 重ならないように少しずつ離れる
+  if (!st.held && !st.walk && st.z === 0) {
+    const pa = persp(st.y), ra = st.parts[0].s * pa;
+    for (const o of G.stacks) {
+      if (o === st || o.held) continue;
+      const dx = st.x - o.x, dy = (st.y - o.y) * 2.4, d = Math.hypot(dx, dy) || 0.01;
+      const md = (ra + o.parts[0].s * persp(o.y)) * 0.86;
+      if (d < md) {
+        const k = Math.min(1, (md - d) * dt * 2.5);
+        const c = clampGround(st.x + dx / d * k, st.y + dy / d * k * 0.3);
+        st.x = c[0]; st.y = c[1];
+      }
     }
   }
   // ---- 跳ねる・つぶれる
@@ -903,7 +924,7 @@ function meltStack(st, dt) {
   const I = st.items;
   if (I.nose && I.nose.kind === 'icicle') { I.nose.len -= dt * 0.02 * sun; if (I.nose.len < 0.3) { I.nose = null; emote(st, 'sad', 2); } }
   const sl = maxSlump(st);
-  if (sl > 0.85 && Math.random() < dt * 0.02) {
+  if (sl > 0.9 && Math.random() < dt * 0.008) {
     const side = I.armL ? 'armL' : (I.armR ? 'armR' : null);
     if (side) { const it = detachItem(st, side); tossItem(it, side === 'armL' ? -60 : 60, 20, 80); emote(st, 'sad', 2.5); }
   }
@@ -979,10 +1000,10 @@ function collide(st) {
       if (G.t - st.bumpT > 0.5 && sp > 40) {
         st.bumpT = G.t;
         if (isChar(o) && o.awake) {
-          const hard = sp > 260;
+          const hard = sp > 220;
           emote(o, hard ? (Math.random() < 0.5 ? 'angry' : 'surprise') : 'giggle', hard ? 1.8 : 1.2);
           o.lookAt = { x: st.x, y: st.y - 50 }; o.lookT = 1.5;
-          if (hard && st.parts[0].s < 45) {
+          if (hard && st.parts[0].s < 75) {
             o.parts[0].marks.push({ v: matTApply(o.parts[0].M, 0, 0.1, 1), k: 'splat', sz: 0.2 }); o.parts[0].ver++;
             if (hasArms(o) && Math.random() < 0.6) scheduleThrowBack(o);
           }
@@ -1019,7 +1040,7 @@ function updateItem(it, dt) {
     if (it.z <= 0) {
       it.z = 0;
       if (it.vz < -200) { it.vz = -it.vz * 0.3; it.vx *= 0.5; it.vy *= 0.5; puff(it.x, it.y, 2, 20 * persp(it.y)); }
-      else { it.state = 'ground'; it.vr = 0; stampPrint(it.x, it.y, persp(it.y) * 0.7, 'scoop'); }
+      else { it.state = 'ground'; it.vr = 0; it.rot = Math.atan2(Math.sin(it.rot), Math.cos(it.rot)); it.rot = clamp(it.rot, -0.45, 0.45); stampPrint(it.x, it.y, persp(it.y) * 0.7, 'scoop'); }
     }
   } else if (it.state === 'ground') {
     it.snow = clamp(it.snow + dt * (0.006 * G.W.snow + 0.02 * G.W.heavy - 0.05 * G.W.sun), 0, 1);
@@ -1039,7 +1060,7 @@ function drawItem(ctx, it) {
   const sc = (it.state === 'held' ? 1.15 : 1);
   switch (it.kind) {
     case 'hat': drawHatAt(ctx, it.v, x, y - 4 * p, 78 * p * sc, it.rot); break;
-    case 'scarf': { const sp = scarfGroundSprite(it.v); const k = 0.5 * p * sc / sp.s; setLocal(ctx, x, y - 8 * p, it.rot * 0.5, k, k); ctx.drawImage(sp.c, -sp.ax, -sp.ay); resetT(ctx); break; }
+    case 'scarf': { const sp = scarfGroundSprite(it.v); const k = 0.5 * p * sc / sp.s; setLocal(ctx, x, y - 8 * p, it.state === 'fly' ? it.rot : clamp(it.rot, -0.4, 0.4) * 0.5, k, k); ctx.drawImage(sp.c, -sp.ax, -sp.ay); resetT(ctx); break; }
     case 'twig': drawTwig(ctx, x - 50 * p * sc, y - 6 * p, it.rot * 0.3 - 0.15, 100 * p * sc, it.seed, 0, false); break;
     case 'icicle': drawCarrot(ctx, x - 30 * p, y - 6 * p, x + 30 * p * it.len, y - 3 * p, 7 * p * sc, 'icicle'); break;
     case 'carrot': drawCarrot(ctx, x - 26 * p * sc, y - 8 * p, x + 30 * p * sc * it.len, y - 2 * p, 9 * p * sc); break;
@@ -1250,20 +1271,27 @@ function drawProj(ctx) {
 function drawScreenSplats(ctx) {
   for (const s of G.screenSplats) {
     const k = s.t / 9;
-    ctx.globalAlpha = Math.min(1, (1 - k) * 2);
+    const a = Math.min(1, s.t * 8, (1 - k) * 2.5);
+    if (a <= 0) continue;
+    ctx.globalAlpha = a;
     const r = mkRng(Math.floor(s.seed * 100));
-    ctx.fillStyle = 'rgba(248,250,255,0.92)';
-    ctx.beginPath();
-    for (let i = 0; i < 14; i++) { const a = i / 14 * TAU, rr = s.r * (0.65 + r() * 0.5); ctx.lineTo(s.x + Math.cos(a) * rr, s.y + Math.sin(a) * rr * 0.85); }
-    ctx.closePath(); ctx.fill();
-    // 垂れる
+    const R = s.r * (s.t < 0.12 ? 0.6 + s.t / 0.12 * 0.4 : 1);
+    ctx.fillStyle = 'rgba(248,250,255,0.95)';
+    // たれる雪どけ水
     for (let i = 0; i < 4; i++) {
-      const dx = (r() - 0.5) * s.r * 1.2, len = s.t * (20 + r() * 30);
-      ctx.fillStyle = 'rgba(236,242,252,0.85)';
-      ctx.beginPath(); ctx.ellipse(s.x + dx, s.y + s.r * 0.5 + len * 0.5, 9, len * 0.5 + 6, 0, 0, TAU); ctx.fill();
+      const dx = (r() - 0.5) * R * 1.1, w = 9 + r() * 9, len = Math.min(220, s.t * (14 + r() * 26));
+      const y0 = s.y + R * 0.3;
+      ctx.beginPath(); ctx.moveTo(s.x + dx - w / 2, y0); ctx.lineTo(s.x + dx - w * 0.35, y0 + len); ctx.arc(s.x + dx, y0 + len, w * 0.5, Math.PI, 0, true); ctx.lineTo(s.x + dx + w / 2, y0); ctx.fill();
     }
-    ctx.fillStyle = 'rgba(160,176,214,0.35)';
-    ctx.beginPath(); ctx.ellipse(s.x + s.r * 0.2, s.y + s.r * 0.25, s.r * 0.5, s.r * 0.25, 0.3, 0, TAU); ctx.fill();
+    ctx.beginPath(); ctx.arc(s.x, s.y, R * 0.72, 0, TAU); ctx.fill();
+    for (let i = 0; i < 8; i++) {
+      const an = i / 8 * TAU + r(), d = R * (0.5 + r() * 0.25), rr = R * (0.2 + r() * 0.2);
+      ctx.beginPath(); ctx.arc(s.x + Math.cos(an) * d, s.y + Math.sin(an) * d * 0.85, rr, 0, TAU); ctx.fill();
+    }
+    ctx.globalAlpha = a * 0.5;
+    ctx.drawImage(softDot('#9aaad0', 64, 0.3), s.x - R * 0.1, s.y - R * 0.05, R * 0.9, R * 0.7);
+    ctx.globalAlpha = a * 0.9;
+    ctx.drawImage(softDot('#ffffff', 64, 0.3), s.x - R * 0.6, s.y - R * 0.6, R * 0.7, R * 0.5);
     ctx.globalAlpha = 1;
   }
 }

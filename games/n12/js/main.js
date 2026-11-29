@@ -567,6 +567,12 @@ function composeBg(force) {
   c.drawImage(bgCanvas, OX, OY);
   c.setTransform(S, 0, 0, S, OX, OY);
   drawGroundLayers(c);
+  // 青い夕暮れの色調（背景だけに。雪だるまは明るく浮かぶ）
+  c.globalCompositeOperation = 'multiply';
+  const tg = c.createLinearGradient(0, 0, 0, H);
+  tg.addColorStop(0, 'rgb(222,226,246)'); tg.addColorStop(0.45, 'rgb(230,233,248)'); tg.addColorStop(1, 'rgb(224,224,242)');
+  c.fillStyle = tg; c.fillRect(-10, -10, W + 20, H + 20);
+  c.globalCompositeOperation = 'source-over';
   if (fog > 0.004) {
     const g = c.createLinearGradient(0, 0, 0, H);
     g.addColorStop(0, 'rgba(214,222,238,' + fog * 1.5 + ')'); g.addColorStop(0.5, 'rgba(214,222,238,' + fog + ')'); g.addColorStop(1, 'rgba(214,222,238,' + fog * 0.4 + ')');

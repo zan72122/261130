@@ -301,10 +301,17 @@ function paintMidTrees(g) {
   LAYOUT.trees.length = 0;
   const r = rr(123);
   const T = [];
-  // 奥の列（霧）
-  for (let x = 450; x < 1900; x += 38 + r() * 46) {
-    const h = 120 + r() * 140;
-    T.push([x + r() * 20, 262 + r() * 40 - (x > 700 && x < 1100 ? 18 : 0), h, h * (0.42 + r() * 0.12), 0.38 + r() * 0.22]);
+  // 丘の向こうの森（遠いほど小さく霧の中）
+  for (let x = 440; x < 1910; x += 26 + r() * 40) {
+    const dens = fbm(x * 0.004, 3.3, 2);
+    if (dens < 0.36 && r() < 0.7) continue;
+    for (let k = 0; k < (dens > 0.55 ? 2 : 1); k++) {
+      const d = r();
+      const xx = x + (r() - 0.5) * 30;
+      const base = hillY(xx) - 26 + d * 64;
+      const h = 80 + d * 190 + r() * 30;
+      T.push([xx, base, h, h * (0.4 + r() * 0.14), 0.62 - d * 0.34]);
+    }
   }
   // 手前の大きな木
   T.push([280, 292, 330, 200, 0.16], [1870, 240, 300, 220, 0.12], [1300, 268, 250, 150, 0.2], [1175, 262, 240, 140, 0.22],
