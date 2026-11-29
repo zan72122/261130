@@ -130,7 +130,8 @@
       if (i < DX - 1 && road[k + 1]) { const r = k + 1; let f = K * (s - g[r] - w[r]); f = f > 0 ? Math.min(f, w[k] * 0.24) : Math.max(f, -w[r] * 0.24); DW[k] -= f; DW[r] += f; }
       if (j < DY - 1 && road[k + DX]) { const r = k + DX; let f = K * (s - g[r] - w[r]); f = f > 0 ? Math.min(f, w[k] * 0.24) : Math.max(f, -w[r] * 0.24); DW[k] -= f; DW[r] += f; }
     }
-    const rain = D.rain * dt, ev0 = 0.0004 * D.evap * dt * (1 + Math.max(0, (D.total || 0) / 64000 - 1) * 4);
+    const tw = D.total || 60000, evs = tw < 52000 ? 0.12 : tw < 66000 ? 0.45 : 1 + (tw - 66000) / 14000 * 2.5;
+    const rain = D.rain * dt, ev0 = 0.0004 * D.evap * dt * evs;
     const wet = D.wet, mud = D.mud;
     const wetDecay = Math.pow(0.985, dt), mudDecay = Math.pow(0.93, dt);
     let tot = 0;
