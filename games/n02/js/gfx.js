@@ -52,8 +52,10 @@ float fbm(vec2 p){ float s=0.0,a=0.5; for(int i=0;i<4;i++){ s+=a*vn(p); p*=2.03;
 void main(){
   vec2 uv = vUV;
   vec4 k = texture(uTex, uv);
+  vec3 sky = vec3(0.0);
+  if (k.a < 0.995) {
   vec2 w = (uv - uWin.xy)/(uWin.zw-uWin.xy);
-  vec3 sky = mix(uSkyTop, uSkyBot, clamp(w.y,0.0,1.0));
+  sky = mix(uSkyTop, uSkyBot, clamp(w.y,0.0,1.0));
   // soft garden bokeh low in the window
   float gb = smoothstep(0.45,1.0,w.y);
   vec3 garden = mix(vec3(0.82,0.9,0.72), vec3(0.96,0.93,0.74), vn(w*vec2(3.0,5.0)+3.0));
@@ -74,6 +76,7 @@ void main(){
   float drop = step(0.93, h21(floor(vec2(w.x*18.0, w.y*30.0 - uTime*0.4))))*uRain;
   sky += drop*0.12;
   sky = mix(sky, vec3(0.93,0.94,0.95), uFog*0.75);
+  }
   vec3 col = k.rgb + sky*(1.0-k.a);
   // after the rain a soft rainbow of light falls across the wall
   {
@@ -113,8 +116,8 @@ void main(){
 
   const CARAMEL_FN = `
 vec3 caramelShade(vec3 N, vec3 V, float thick, float milk, vec3 base){
-  vec3 thin = vec3(0.92,0.56,0.24);
-  vec3 deep = vec3(0.74,0.33,0.07);
+  vec3 thin = vec3(0.88,0.53,0.22);
+  vec3 deep = vec3(0.72,0.36,0.1);
   vec3 cc = mix(thin, deep, smoothstep(0.15,1.1,thick));
   cc = mix(cc, vec3(0.95,0.80,0.6), milk*0.6);
   float ndl = dot(N,uKeyDir);
@@ -234,12 +237,12 @@ void main(){
   vec3 Nc = normalize(N - T*gx*0.9*(0.7+0.5/rr) - B*gy*1.1);
   // body (custard soaked by caramel)
   vec3 custard = vec3(0.97,0.80,0.50);
-  vec3 tan = vec3(0.88,0.58,0.30);
-  vec3 soaked = vec3(0.80,0.45,0.16);
+  vec3 tan = vec3(0.9,0.65,0.42);
+  vec3 soaked = vec3(0.85,0.56,0.31);
   float dent = texture(uGeo, vUV).r*0.425;
   float lip = texture(uGeo, vUV).g*0.1;
   vec3 body = mix(custard, tan, 0.55 + 0.45*smoothstep(0.0,0.5,S));
-  body = mix(body, soaked, smoothstep(0.45,1.0,S)*0.6);
+  body = mix(body, soaked, smoothstep(0.45,1.0,S)*0.45);
   // fresh cut flesh: lighter, matte, tiny pores
   float pores = smoothstep(0.8,0.97, vn(vUV*vec2(300.0,170.0)));
   vec3 flesh = vec3(1.0,0.86,0.56) * (1.0 - pores*0.06);
