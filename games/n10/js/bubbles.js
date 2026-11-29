@@ -39,7 +39,7 @@
       seed: Math.random() * 3, state: 'inflate', st: 0, popT: 0, pop: [0, 0, 0],
       vort: [[0, 0, 0, 0.5], [0, 0, 0, 0.5], [0, 0, 0, 0.5]], vspin: [0, 0, 0], vi: 0,
       drip: 0.3, lastBounce: -9, bounces: 0, pops: 0, tapTimes: [], speed: 0,
-      dye: [[0, 0, 0.3, 0], [0, 0, 0.3, 0], [0, 0, 0.3, 0]], dyeAge: [99, 99, 99], dyes: 0, grab: null,
+      dye: [[0, 0, 0.3, 0], [0, 0, 0.3, 0], [0, 0, 0.3, 0]], dyeAge: [99, 99, 99], dyes: 0, grab: null, decor: [0, 0, 0, 0, 0, 0],
     }, mkWob()));
     BB.comps = []; BB.frees = []; BB.drops = []; BB.held = []; BB.bursts = [];
     return B;
@@ -110,6 +110,7 @@
     B.tint = B.tint || [1, 1, 1, 0];
     for (let i = 0; i < 4; i++) B.tint[i] = U.damp(B.tint[i], pt[i], 1.2, dt);
     B.stageF = U.damp(B.stageF || 0, Math.min(sg, 6), 0.8, dt);
+    for (let i = 0; i < 6; i++) B.decor[i] = sg > i ? Math.min(1, B.decor[i] + dt * 0.7) : 0;
     for (let i = 0; i < 3; i++) {
       B.dyeAge[i] += dt;
       const d = B.dye[i];
@@ -180,7 +181,7 @@
         }
       }
       for (const f of BB.frees) {
-        if (f.dead || f.age < 0.6) continue;
+        if (f.dead || f.age < 0.6 || f.herdPid != null || G.t < (BB.joinBlockT || 0)) continue;
         if (U.dist(f.x, f.y, B.x, B.y) < B.r + f.r) { BB.joinFree(f); }
       }
       for (const c of G.sky.clouds) {
@@ -188,7 +189,7 @@
         for (const b of c.vine.berries) {
           if (b.grow < 0.95) continue;
           const p = BB.berryPos(c, b);
-          if (U.dist(p.x, p.y, B.x, B.y) < B.r + p.r) BB.pickBerry(c, b, true);
+          if (U.dist(p.x, p.y, B.x, B.y) < B.r + p.r && G.t >= (BB.joinBlockT || 0)) BB.pickBerry(c, b, true);
         }
       }
     }
@@ -217,17 +218,22 @@
       }
       if (!best) continue;
       const nx = (B.x - best.q.x) / (best.d || 1), ny = (B.y - best.q.y) / (best.d || 1);
-      B.x += nx * bo * 0.6; B.y += ny * bo * 0.6;
+      // the soft cloud gives way: most of the overlap pushes the cloud aside, a little nudges the bubble
+      const share = B.grab ? 0.1 : 0.35;
+      B.x += nx * bo * share; B.y += ny * bo * share;
+      c.x -= nx * bo * (1 - share); c.y -= ny * bo * (1 - share) * 0.5;
+      c.vx -= nx * 20 * dt; c.vy -= ny * 10 * dt;
       const vn = B.vx * nx + B.vy * ny;
       if (vn < 0) {
-        const rest = 0.75;
+        const hard = -vn > 55;
+        const rest = hard ? 0.65 : 0.05;
         B.vx -= (1 + rest) * vn * nx; B.vy -= (1 + rest) * vn * ny;
         const imp = Math.min(1, -vn / 160);
-        BB.impulse(B, Math.atan2(-ny, -nx), 0.35 * imp + 0.05);
+        BB.impulse(B, Math.atan2(-ny, -nx), 0.35 * imp + 0.03);
         c.poke(best.q.x, best.q.y, -nx * (-vn) * 0.5, -ny * (-vn) * 0.5, B.r * 0.35);
         c.squishV += imp * 3;
-        if (G.t - B.lastBounce > 0.35 && -vn > 18) {
-          B.lastBounce = G.t; B.bounces++;
+        if (hard && G.t - B.lastBounce > 0.9 && (c.bounceT || 0) < G.t) {
+          B.lastBounce = G.t; B.bounces++; c.bounceT = G.t + 1.5;
           G.audio.play('cloudBounce', { v: imp });
           G.emit('bounce', { cloud: c, v: imp, x: best.q.x, y: best.q.y });
           G.addVivid(0.002);
@@ -267,8 +273,8 @@
           const imp = Math.min(1, -vn / 150);
           BB.impulse(B, Math.atan2(-ny, -nx), 0.4 * imp + 0.06);
           h.pillowSq = h.pillow ? 0.35 : 0;
-          if (G.t - B.lastBounce > 0.35) {
-            B.lastBounce = G.t; B.bounces++;
+          if (G.t - B.lastBounce > 0.9 && (-vn > 35 || h.pillow) && (h.bounceT || 0) < G.t) {
+            B.lastBounce = G.t; B.bounces++; h.bounceT = G.t + 1.2;
             G.audio.play(h.pillow ? 'boing' : 'roofBounce', { v: imp });
             G.emit('roofBounce', { house: h, v: imp, pillow: !!h.pillow });
           }
@@ -404,7 +410,7 @@
     }
     for (const h of BB.held) {
       const p = G.input.pointers[h.pid];
-      if (p) { h.vx = (p.x - h.x) / Math.max(dt, 0.001) * 0.3; h.vy = (p.y - h.y) / Math.max(dt, 0.001) * 0.3; h.x = U.damp(h.x, p.x, 18, dt); h.y = U.damp(h.y, p.y, 18, dt); }
+      if (p) { h.vx = (p.x - h.x) / Math.max(dt, 0.001) * 0.3; h.vy = (p.y - h.y) / Math.max(dt, 0.001) * 0.3; h.x = U.damp(h.x, p.x, 18, dt); h.y = U.damp(h.y, p.y, 18, dt); if (Math.random() < dt * 14) G.fx.micro(h.x + U.rand(-h.r, h.r) * 0.6, h.y + U.rand(-h.r, h.r) * 0.6, -h.vx * 0.05, -h.vy * 0.05); }
       stepWob(h, dt, 90, 3.0);
       if (h.emoT > 0) h.emoT -= dt;
     }
@@ -455,6 +461,8 @@
     if (i >= 0) BB.comps.splice(i, 1);
     const j = BB.held.indexOf(c);
     if (j >= 0) BB.held.splice(j, 1);
+    // the line visibly gets shorter: nobody new joins for a while
+    if (how === 'tap' || how === 'drop') BB.joinBlockT = G.t + 7;
     G.world.popComp(c, how);
   };
   BB.holdComp = function (c, pid) {
@@ -468,11 +476,13 @@
     for (const c of BB.held.slice()) {
       if (c.pid !== pid) continue;
       const B = G.bub;
-      if (U.dist(c.x, c.y, B.x, B.y) < B.r + c.r) {
+      if (U.dist(c.x, c.y, B.x, B.y) < B.r + c.r || c.y < 760) {
         BB.held.splice(BB.held.indexOf(c), 1);
         BB.comps.unshift(c);
-        c.emo = 'joy'; c.emoT = 1;
+        c.emo = 'joy'; c.emoT = 1.4;
         G.audio.play('chime', { i: 3 });
+        for (let k = 0; k < 8; k++) G.fx.micro(c.x + U.rand(-c.r, c.r), c.y + U.rand(-c.r, c.r), U.rand(-20, 20), U.rand(-30, 0));
+        G.outcome('drag:friendBack');
       } else {
         BB.releaseComp(c, 'drop');
       }
@@ -487,10 +497,20 @@
     BB.frees.push(f);
     return f;
   };
-  BB.popFree = function (f, how) {
+  BB.popFree = function (f, how, depth) {
     if (f.dead) return;
     f.dead = true;
-    BB.burst(f, { tap: how === 'tap' });
+    if (how === 'tap') {
+      G.world.lastTapBurst = G.t;
+      // a burst in a crowd sets off its neighbours, one after another
+      const d = depth || 0;
+      if (d < 3) {
+        const near = BB.frees.filter((o) => !o.dead && !o.chain && U.dist(o.x, o.y, f.x, f.y) < f.r + o.r + 70).slice(0, 6);
+        near.forEach((o, i) => { o.chain = true; setTimeout(() => { if (!o.dead) { BB.popFree(o, 'tap', d + 1); G.outcome('free:chain'); } }, 110 + i * 70); });
+        if (d === 0 && near.length >= 2) G.world.clusterMist(f.x, f.y, 70 + near.length * 12);
+      }
+    }
+    BB.burst(f, { tap: how === 'tap', chain: (depth || 0) > 0 });
     G.audio.play('pop', { v: how === 'tap' ? 0.7 : 0.4, p: 1.1 + 18 / Math.max(10, f.r) * 0.25 });
     if (how === 'tap') { G.outcome('free:burst'); G.emit('freeBurst', f); G.world.onBurst(f.x, f.y, f.r, 'free'); }
     if (f.contents && f.contents.length) G.world.popComp({ x: f.x, y: f.y, r: f.r, vx: f.vx, vy: f.vy, contents: f.contents }, 'free');
@@ -507,10 +527,17 @@
       if (f.x < -40) f.x = G.W + 30; if (f.x > G.W + 40) f.x = -30;
       stepWob(f, dt, 110, 3.0);
       if (f.age > f.life) BB.popFree(f);
-      // companions can scoop up free bubbles as well
-      for (const c of BB.comps) {
-        if (f.dead || f.age < 0.8) break;
-        if (U.dist(c.x, c.y, f.x, f.y) < c.r + f.r) BB.joinFree(f);
+      // herded by a finger, or pulled along behind the big bubble being dragged
+      if (f.herdPid != null) {
+        const pt = G.input.pointers[f.herdPid];
+        if (pt) {
+          const tx = pt.x + f.hox, ty = pt.y + f.hoy;
+          f.vx += ((tx - f.x) * 7 - f.vx * 2.6) * dt; f.vy += ((ty - f.y) * 7 - f.vy * 2.6) * dt;
+          if (Math.random() < dt * 5) G.fx.micro(f.x + U.rand(-f.r, f.r) * 0.5, f.y + f.r * 0.6, -f.vx * 0.1, 10);
+        } else f.herdPid = null;
+      } else if ((f.followT || 0) > G.t) {
+        const B = G.bub, dx = B.x - f.x, dy = B.y - f.y, L = Math.hypot(dx, dy) || 1;
+        f.vx += (dx / L * 160 - f.vx) * 1.5 * dt; f.vy += (dy / L * 160 - f.vy) * 1.5 * dt;
       }
     }
     U.removeIf(BB.frees, (f) => f.dead);
@@ -532,7 +559,7 @@
     const a = Math.random() * Math.PI * 2;
     BB.bursts.push({ x: o.x, y: o.y, r: o.r, wob: o.wob ? o.wob.slice() : [0, 0, 0, 0, 0, 0], seed: o.seed || 0, t: 0, pop: [Math.cos(a) * 0.6, Math.sin(a) * 0.6, 0.02],
       water: o.contents && o.contents.indexOf('water') >= 0, glow: o.contents && o.contents.indexOf('light') >= 0 });
-    G.world.burstFX(o.x, o.y, o.r, { tap: opt.tap });
+    G.world.burstFX(o.x, o.y, o.r, { tap: opt.tap, chain: opt.chain });
   };
   BB.updateBursts = function (dt) {
     for (const b of BB.bursts) { b.t += dt; b.pop[2] = Math.min(2.4, 0.02 + b.t * 8); }
@@ -693,6 +720,50 @@
       }));
     }
   };
+  // decorations earned only by bursting small bubbles (they never come with time)
+  BB.drawDecor = function () {
+    const R = G.R, B = G.bub, t = G.t, d = B.decor;
+    if (B.state === 'pop' || !d.some((v) => v > 0.01)) return;
+    const k = B.r / 260;
+    const tn = B.tint || [1, 1, 1, 0];
+    if (d[5] > 0.01) R.spr('glow', B.x, B.y, B.r * 2.9, B.r * 2.9, 0, U.lerp(1, tn[0], 0.6), U.lerp(1, tn[1], 0.6), U.lerp(1, tn[2], 0.6), 0.07 * d[5] * (0.8 + 0.2 * Math.sin(t * 1.5)), 1);
+    if (d[1] > 0.01) {
+      // star motifs drifting slowly inside the film
+      for (let i = 0; i < 7; i++) {
+        const a = t * 0.09 * (i % 2 ? 1 : -1) + i * 0.9, rr = B.r * (0.3 + 0.09 * (i % 4));
+        const tw = 0.6 + 0.4 * Math.sin(t * 2 + i * 1.7);
+        R.spr('star5', B.x + Math.cos(a) * rr, B.y + Math.sin(a) * rr * 0.9, 34 * k, 34 * k, t * 0.4 + i, 1, 0.92, 0.6, 0.75 * d[1] * tw, 0.25);
+      }
+    }
+    if (d[3] > 0.01) {
+      // little hearts and petals swirling the other way
+      for (let i = 0; i < 6; i++) {
+        const a = -t * 0.07 + i * 1.05, rr = B.r * (0.5 + 0.06 * (i % 3));
+        R.spr(i % 2 ? 'heart' : 'petal', B.x + Math.cos(a) * rr, B.y + Math.sin(a) * rr * 0.85, 26 * k, 26 * k, a + Math.PI / 2, 1, 1, 1, 0.75 * d[3], 0.15);
+      }
+    }
+    if (d[0] > 0.01) {
+      // a necklace of tiny pearl bubbles hugging the rim
+      const n = 20, rot = t * 0.06;
+      for (let i = 0; i < n; i++) {
+        if (i / n > d[0]) break;
+        const a = rot + i / n * Math.PI * 2, rr = B.r * BB.defAt(B, a) * 0.995;
+        const s = (14 + 4 * (i % 2)) * k;
+        const x = B.x + Math.cos(a) * rr, y = B.y + Math.sin(a) * rr;
+        R.spr('berry', x, y, s * 2, s * 2, 0, 1, 1, 1, Math.min(1, d[0] * 1.2));
+        if ((i + Math.floor(t * 2)) % 5 === 0) R.spr('spark', x - s * 0.3, y - s * 0.3, s * 1.2, s * 1.2, 0, 1, 1, 1, 0.8 * d[0], 1);
+      }
+    }
+    if (d[4] > 0.01) {
+      // a little tiara on top
+      const a = -Math.PI / 2, rr = B.r * BB.defAt(B, a);
+      const bob = Math.sin(t * 2) * 2;
+      R.spr('glow', B.x, B.y - rr - 10 * k + bob, 120 * k, 80 * k, 0, 1, 0.9, 0.6, 0.3 * d[4], 1);
+      R.spr('crown', B.x, B.y - rr - 12 * k + bob - (1 - d[4]) * 30, 70 * k, 70 * k, Math.sin(t * 1.3) * 0.05 + B.wob[0] * 0.5, 1, 1, 1, d[4]);
+      if (Math.sin(t * 3) > 0.8) R.spr('spark', B.x + 20 * k, B.y - rr - 20 * k, 26 * k, 26 * k, 0, 1, 1, 0.9, d[4], 1);
+    }
+    R.flushSprites();
+  };
   BB.drawMain = function () {
     const R = G.R, B = G.bub;
     // rider beneath the film
@@ -704,8 +775,9 @@
     R.beginBubbles();
     const irid = U.clamp(0.72 + 0.25 * G.vivid + 0.35 * (1 - Math.min(1, B.thick)), 0, 1.15);
     R.drawBubble(bubParams(B, {
-      thick: 0.3 + 0.7 * Math.min(1.3, Math.max(0.02, B.thick)), irid: Math.min(1.35, irid + Math.min(B.stage || 0, 6) * 0.04), vort: B.vort, dye: B.dye, tint: B.tint, stage: B.stageF || 0, pop: B.state === 'pop' ? B.pop : null,
+      thick: 0.3 + 0.7 * Math.min(1.3, Math.max(0.02, B.thick)), irid: Math.min(1.35, irid + Math.min(B.stage || 0, 6) * 0.04), vort: B.vort, dye: B.dye, tint: B.tint, stage: B.stageF || 0, band: B.decor[2], pop: B.state === 'pop' ? B.pop : null,
     }));
+    BB.drawDecor();
     // hanging drip at the bottom
     if (B.state === 'ok' && B.drip > 0.08) {
       const by = B.y + B.r * BB.defAt(B, Math.PI / 2);
