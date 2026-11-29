@@ -119,13 +119,18 @@
         }
       }
       const n = PU * PR;
+      this.tot = this.tot || 0;
+      const dry = 0.0012 + Math.max(0, this.tot - 900) * 0.000004;
+      let tot = 0;
       for (let L = 0; L < n; L++) {
         let v = P[L] + F[L];
-        // the rim stops it, very slow drying
-        v -= v * dt * 0.0012;
+        // the rim stops it, very slow drying (faster if the plate gets too full)
+        v -= v * dt * dry;
+        tot += v;
         P[L] = v < 0 ? 0 : v;
         if (this.K[L] > 0) this.K[L] -= this.K[L] * dt * 0.004;
       }
+      this.tot = tot;
       // outer rim wall
       for (let i = 0; i < PU; i++) {
         const L = (PR - 1) * PU + i;
@@ -148,11 +153,7 @@
       }
       return b;
     }
-    total() {
-      let s = 0;
-      for (let L = 0; L < this.P.length; L++) s += this.P[L];
-      return s;
-    }
+    total() { return this.tot || 0; }
   }
   G.Pool = Pool;
 })();
