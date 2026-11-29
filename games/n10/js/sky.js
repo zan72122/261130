@@ -72,7 +72,7 @@
     const acc = -60 * this.squish - 6 * this.squishV;
     this.squishV += acc * dt; this.squish += this.squishV * dt;
     // puff springs (dents & smears relax slowly -> visible traces)
-    const k = this.kind === 'bank' ? 1.2 : 2.2, damp = 1.8;
+    const k = this.kind === 'bank' ? 1.0 : 1.1, damp = this.kind === 'bank' ? 1.6 : 1.4;
     for (const p of this.puffs) {
       p.vx += (-k * p.dx - damp * p.vx) * dt;
       p.vy += (-k * p.dy - damp * p.vy) * dt;
@@ -101,7 +101,8 @@
     }
   };
   Cloud.prototype.contains = function (x, y, pad) {
-    if (Math.abs(x - this.x) > this.w * 0.7 + (pad || 0) || y > this.y + this.h * 0.4 + (pad || 0) || y < this.y + this.top - (pad || 0)) return false;
+    // loose box first (dented puffs may hang below the cloud's base for a while)
+    if (Math.abs(x - this.x) > this.w * 0.8 + 40 + (pad || 0) || y > this.y + this.h * 0.9 + 40 + (pad || 0) || y < this.y + this.top - 40 - (pad || 0)) return false;
     for (const p of this.puffs) {
       const q = this.puffPos(p);
       if (U.dist(q.x, q.y, x, y) < q.r * 0.85 + (pad || 0)) return true;
