@@ -183,6 +183,13 @@
       if (p.hair === 'buns' && pal.rim) { c.strokeStyle = pal.rim; c.lineWidth = hr * 0.1; c.beginPath(); c.arc(0, -hr * 0.05, hr * 1.03, 3.4, 4.3); c.stroke(); }
     }
     drawFace(c, hr, fa, p, t);
+    if (p.bow) {
+      const bx = hr * 0.58, by = -hr * 0.92;
+      c.fillStyle = p.bow;
+      c.beginPath(); c.moveTo(bx, by); c.lineTo(bx - hr * 0.48, by - hr * 0.3); c.lineTo(bx - hr * 0.44, by + hr * 0.24); c.closePath(); c.fill();
+      c.beginPath(); c.moveTo(bx, by); c.lineTo(bx + hr * 0.48, by - hr * 0.3); c.lineTo(bx + hr * 0.44, by + hr * 0.24); c.closePath(); c.fill();
+      c.fillStyle = 'rgba(255,255,255,0.5)'; c.beginPath(); c.arc(bx, by, hr * 0.13, 0, TAU); c.fill();
+    }
     c.restore();
     // umbrella above
     if (p.umbrella > 0.02) {
@@ -367,6 +374,7 @@
 
   /* ================= rider ================= */
   const RIDER_PAL = { skin: '#f4cfb9', skinSh: 'rgba(170,110,120,0.22)', hair: '#43325a', cloth: '#5a4878', cloth2: '#4b3c66', legs: '#3d2f52', shoes: '#2f2440', rim: 'rgba(255,214,170,0.9)', eye: '#2b2238', mouth: '#7a3040', sil: true };
+  const DRESS = [['#5a4878', '#4b3c66', '#f08aa8'], ['#8a4a6e', '#743d5d', '#ffd36a'], ['#3f6a86', '#345a73', '#ff9fb6'], ['#8a6a36', '#74592c', '#8fd0ff'], ['#4f7a5e', '#42664e', '#ffb0d0'], ['#6a4fa0', '#58428a', '#ffe08a']];
   C.rider = { emo: 'calm', emoT: 0, prio: 0, t: 0, emoAge: 0, hands: null, look: [0, 0], blink: false, blinkT: 2, fall: 0, seed: 1.3 };
   C.riderEmo = function (emo, dur, prio) {
     const r = C.rider;
@@ -426,7 +434,10 @@
     c.setTransform(k, 0, 0, k, S / 2, S / 2);
     const lean = U.clamp(-B.vx / 900, -0.18, 0.18) + U.clamp(B.wob[0] * 0.6, -0.1, 0.1);
     r.extraTilt = lean;
-    C.drawPerson(c, Object.assign(r, { x: 0, y: rp.feetY - rp.y, h: rp.h, pal: RIDER_PAL, hair: 'buns', ho: 0.21, flip: r.look[0] < -0.25 }));
+    const dr = DRESS[(r.dressI || 0) % DRESS.length];
+    RIDER_PAL.cloth = dr[0]; RIDER_PAL.cloth2 = dr[1];
+    r.bounce = Math.max(0, (r.bounce || 0) - dt * 3);
+    C.drawPerson(c, Object.assign(r, { x: 0, y: rp.feetY - rp.y, h: rp.h, pal: RIDER_PAL, hair: 'buns', ho: 0.21, flip: r.look[0] < -0.25, bow: dr[2], sc: 1 + 0.2 * Math.sin(Math.min(1, r.bounce) * Math.PI) }));
   };
 
   /* ================= residents ================= */
@@ -434,6 +445,7 @@
   const HAIRS = ['#4a3426', '#2c2320', '#8a5a3a', '#d9b26a', '#a8a2a2', '#6b3b2a'];
   const CLOTH = ['#e98b7d', '#6fb5c9', '#f0c35a', '#a98ad6', '#7fbf7a', '#f2a6c2', '#5d8fd8'];
   const STYLES = ['bob', 'short', 'pony', 'cap', 'kerchief', 'bald', 'long'];
+  const TALENTS = ['bubbles', 'garden', 'lamp', 'music', 'paint', 'flags', 'balloon'];
   C.residents = [];
   C.initResidents = function () {
     C.residents = [];
@@ -446,7 +458,9 @@
         pal: { skin: SKINS[(rng() * SKINS.length) | 0], skinSh: 'rgba(150,90,90,0.18)', hair: style === 'bald' || style === 'kerchief' ? '#b8b0ac' : HAIRS[(rng() * HAIRS.length) | 0], cloth: CLOTH[i % CLOTH.length], cloth2: null, legs: '#4a3c48', shoes: '#3a2e38', rim: 'rgba(255,220,180,0.7)', hat: U.pick(['#e66a6a', '#5d8fd8', '#f0c35a', '#7fbf7a']), umb: U.pick(['#ff8f9e', '#8fc8ff', '#ffd76a', '#b9a0f0']) },
         hair: style, ho: 0.25, mood: 0, knocks: 0, wet: 0, umbrella: 0, wand: false, wandT: 0, walkX: h.door.x, holding: null,
         voice: style === 'bald' || style === 'kerchief' ? 'old' : (i % 2 ? 'res1' : 'res2'),
+        talent: TALENTS[i % TALENTS.length], tal: 0,
       };
+      if (i % 2 === 0) { r.state = 'out'; r.out = 1; r.outT = 40 + rng() * 40; }
       if (style === 'kerchief') r.pal.cloth2 = '#fff3e6';
       h.resident = r;
       C.residents.push(r);
@@ -497,6 +511,7 @@
           if (Math.random() < dt * 0.05) r.walkX = r.homeX + U.rand(-1, 1) * r.house.w * 0.6;
         }
       } else {
+        if (Math.random() < dt * 0.035) { C.callOut(r); r.outT = 25 + Math.random() * 30; }
         r.out = Math.max(0, r.out - dt * 2.5);
         if (r.out <= 0) { r.x = r.homeX; r.wand = false; }
       }
@@ -870,6 +885,237 @@
   };
 
 
+
+  /* ================= tapping the girl in the bubble ================= */
+  C.riderHit = function (x, y) {
+    const B = G.bub, rp = C.riderPos();
+    return B.state !== 'pop' && Math.abs(x - B.x) < rp.h * 0.34 && y > rp.feetY - rp.h * 1.08 && y < rp.feetY + 6;
+  };
+  C.tapRider = function () {
+    const r = C.rider, B = G.bub, A = G.audio, T = G.town;
+    r.tapTimes = (r.tapTimes || []).filter((tt) => G.t - tt < 4); r.tapTimes.push(G.t);
+    r.bounce = 1;
+    const rp = C.riderPos();
+    const hx = B.x, hy = rp.feetY - rp.h * 0.8;
+    for (let i = 0; i < 5; i++) G.fx.heart(hx + U.rand(-20, 20), hy - 10);
+    if (r.tapTimes.length >= 5) { C.riderEmo('grumpy', 3, 4); G.outcome('rider:grumpy'); return 'grumpy'; }
+    if (r.emo === 'sleepy') { C.riderEmo('surprise', 1.2, 4); setTimeout(() => C.riderEmo('joy', 1.6, 3), 1200); G.outcome('rider:wake'); return 'wake'; }
+    const acts = ['wave', 'jump', 'dress', 'throw'];
+    const a = acts[(r.tapN || 0) % acts.length]; r.tapN = (r.tapN || 0) + 1;
+    if (a === 'wave') {
+      C.riderEmo('wave', 2.4, 4);
+      // somebody in the town waves back
+      let res = C.residents.filter((q) => q.state === 'out').sort((p1, p2) => Math.abs(p1.x - B.x) - Math.abs(p2.x - B.x))[0] || U.pick(C.residents);
+      setTimeout(() => { C.resReact(res, 'wave', 2.6); G.fx.add({ x: hx, y: hy, life: 1.0, size: 22, spr: 'heart', a: 1, home: { x: res.x, y: res.y - res.h } }); }, 500);
+      C.interest = res;
+    } else if (a === 'jump') {
+      C.riderEmo('joy', 1.8, 4);
+      B.vy -= 160; G.bubbles.impulse(B, Math.PI / 2, 0.4);
+      A.play('boing', { v: 0.8, p: 1.3 });
+    } else if (a === 'dress') {
+      r.dressI = ((r.dressI || 0) + 1) % DRESS.length;
+      C.riderEmo('love', 2.2, 4);
+      for (let i = 0; i < 14; i++) { const ang = i / 14 * TAU; G.fx.add({ x: hx + Math.cos(ang) * 30, y: hy + 20 + Math.sin(ang) * 40, vx: Math.cos(ang) * 60, vy: Math.sin(ang) * 60, life: 0.9, size: 14, size1: 0, spr: 'spark', col: [1, 0.85, 0.95], add: 1, drag: 2 }); }
+      A.play('sparkle');
+    } else {
+      C.riderEmo('clap', 1.8, 4);
+      // she throws a flower down; it lands and blooms in the town
+      const landY = G.world.landYFor(hx, rp.feetY);
+      const kind = U.randi(0, 5);
+      G.fx.add({ x: hx, y: rp.feetY - rp.h * 0.5, vx: U.rand(-40, 40), vy: -120, life: 9, size: 18, spr: 'flower' + kind, grav: 160, drag: 0.4, vr: 4, landY, fade: 0,
+        onLand: (p) => { for (let i = 0; i < 4; i++) T.addFlower(p.x + U.rand(-14, 14), landY + U.rand(-4, 4), kind); A.play('grow'); G.fx.ring(p.x, landY, 26, [1, 0.9, 0.95]); const q = C.residentNear(p.x, landY, 160); if (q) C.resReact(q, 'love', 2.5); G.outcome('rider:flowerLanded'); } });
+      A.play('tap', { v: 0.8 });
+    }
+    G.outcome('rider:' + a);
+    return a;
+  };
+
+  /* ================= every resident has a talent ================= */
+  const PAINTS = [[1.0, 0.72, 0.78], [0.72, 0.9, 0.82], [0.72, 0.84, 1.0], [1.0, 0.92, 0.6], [0.88, 0.76, 1.0]];
+  const BALLOON = ['#ff7f8e', '#ffd36a', '#7fc4ff', '#9fe08a', '#c9a7f2', '#ffa86a'];
+  C.balloons = []; C.notes = []; C.waves = [];
+  C.tapResident = function (res) {
+    res.taps = (res.tapT && G.t - res.tapT < 6) ? (res.taps || 0) + 1 : 1; res.tapT = G.t;
+    res.emoAge = 0;
+    G.fx.ring(res.x, res.y - res.h * 0.6, 34, [1, 0.95, 0.6]);
+    for (let i = 0; i < 5; i++) G.fx.spark(res.x + U.rand(-15, 15), res.y - res.h * 0.9, [1, 0.95, 0.7]);
+    if (res.taps >= 5) { C.resReact(res, 'grumpy', 3); G.outcome('res:grumpy'); return 'grumpy'; }
+    if (res.wet > 0) { C.resReact(res, 'wet', 2); G.outcome('res:wet'); return 'wet'; }
+    if (res.isKid) return C.kidTalent(res);
+    return C.doTalent(res);
+  };
+  C.doTalent = function (r) {
+    const T = G.town, A = G.audio, h = r.house;
+    r.tal = (r.tal || 0) + 1;
+    const n = r.tal;
+    let what = r.talent;
+    switch (r.talent) {
+      case 'bubbles': {
+        C.resReact(r, 'joy', 2.4);
+        r.wand = true; r.wandT = 2.5;
+        const big = n % 3 === 0;
+        for (let i = 0; i < (big ? 1 : 3 + Math.min(4, n)); i++) {
+          G.bubbles.addFree(r.x + U.rand(-10, 10), r.y - r.h * 0.95, U.rand(-25, 25), -U.rand(40, 70), big ? 34 : U.rand(12, 20), big ? ['light'] : []);
+        }
+        A.play('chime', { i: n % 8 });
+        what += big ? ':big' : ':stream';
+        break;
+      }
+      case 'garden': {
+        C.resReact(r, 'joy', 2.2);
+        const gx = h.x + h.w * 0.7, gy = h.y + 4;
+        if (n === 1) for (let i = 0; i < 5; i++) T.addFlower(h.x + U.rand(-h.w * 0.6, h.w * 0.6), h.y + U.rand(2, 8), null, h.s * 1.5);
+        else if (n === 2) T.plants.push({ x: gx, y: gy, s: h.s * 1.1, type: 'tree', grow: 0, growT: 4 });
+        else if (n === 3) T.plants.push({ x: h.x - h.w * 0.7, y: gy, s: h.s * 1.1, type: 'blossom', grow: 0, growT: 4 });
+        else { T.plants.push({ x: h.x + U.rand(-1, 1) * h.w, y: gy + 6, s: h.s, type: 'fruit', grow: 0, growT: 4 }); for (let i = 0; i < 3; i++) T.addFlower(h.x + U.rand(-h.w, h.w), h.y + U.rand(4, 10)); }
+        for (let i = 0; i < 6; i++) G.fx.add({ x: gx, y: gy - 6, vx: U.rand(-40, 40), vy: U.rand(-60, -20), life: 1, size: 7, spr: 'leaf', grav: 120, vr: 5 });
+        A.play('grow');
+        what += ':' + Math.min(n, 4);
+        break;
+      }
+      case 'lamp': {
+        C.resReact(r, 'love', 2.4);
+        if (n === 1) { T.lamps.push({ x: h.x - h.w * 0.6, y: h.y + 3, s: h.s }); T.lightHouse(h); }
+        else if (n === 2) h.fairy = 1;
+        else G.world.addItem('light', r.x, r.y - r.h, { lantern: true, vy: -20, life: 120, r: 16 });
+        A.play('light');
+        what += ':' + Math.min(n, 3);
+        break;
+      }
+      case 'music': {
+        C.resReact(r, 'clap', 3);
+        A.melody(n);
+        for (let i = 0; i < 6; i++) setTimeout(() => C.notes.push({ x: r.x + U.rand(-8, 8), y: r.y - r.h, vx: U.rand(-25, 25), vy: -40, life: 2.4, max: 2.4, col: U.pick(['#fff4c8', '#ffd0e0', '#d8f0ff']) }), i * 180);
+        // birds come to listen and stay on the roof
+        if (h.top && C.roofBirds.length < 18) {
+          const b = { x: r.x + (Math.random() < 0.5 ? -400 : 400), y: 200, vx: 0, vy: 0, ph: 0, state: 'toRoof', t: 0, emo: 'joy', emoT: 2, s: 1, col: U.pick(['#6d6478', '#7a6f84', '#8a7a8c']), roost: h, rx: U.lerp(h.top[1][0], h.top[2][0], Math.random()), ry: U.lerp(h.top[1][1], h.top[2][1], 0.5) - 3 };
+          C.birds.push(b);
+        }
+        for (const q of C.residents) if (q !== r && q.state === 'out' && Math.abs(q.x - r.x) < 300) C.resReact(q, 'joy', 2, false);
+        break;
+      }
+      case 'paint': {
+        C.resReact(r, 'joy', 2.4);
+        h.paint = PAINTS[(n - 1) % PAINTS.length]; h.paintA = 0;
+        const col = h.paint;
+        for (let i = 0; i < 16; i++) G.fx.add({ x: h.x + U.rand(-h.w * 0.5, h.w * 0.5), y: h.y - h.hw * U.rand(0.2, 0.9), vx: U.rand(-60, 60), vy: U.rand(-90, -20), life: 1.2, size: 9, spr: 'dot', col, grav: 220, a: 0.95 });
+        A.play('splash');
+        what += ':' + ((n - 1) % PAINTS.length);
+        break;
+      }
+      case 'flags': {
+        C.resReact(r, 'clap', 2.4);
+        const others = T.fg.filter((o) => o !== h && o.top).sort((a, b) => Math.abs(a.x - h.x) - Math.abs(b.x - h.x));
+        const o = others[(n - 1) % Math.max(1, others.length)];
+        if (o) T.garlands.push({ a: { x: h.top[0][0] + (o.x > h.x ? h.w + 4 : 0), y: h.top[0][1] + 2 }, b: { x: o.top[0][0] + (o.x > h.x ? 0 : o.w + 4), y: o.top[0][1] + 2 }, grow: 0, seed: Math.random() * 6 });
+        if (T.garlands.length > 10) T.garlands.shift();
+        A.play('sparkle');
+        G.addVivid(0.01);
+        break;
+      }
+      case 'balloon': {
+        C.resReact(r, 'joy', 2.2);
+        C.balloons.push({ x: r.x + r.h * 0.2, y: r.y - r.h * 0.9, vx: 0, vy: -10, col: BALLOON[(n - 1) % BALLOON.length], t: 0, ty: U.rand(90, 320), ph: Math.random() * 6, wob: 0 });
+        if (C.balloons.length > 10) C.balloons[0].free = true;
+        A.play('boing', { v: 0.3, p: 1.6 });
+        break;
+      }
+    }
+    G.outcome('res:' + what);
+    G.emit('talent', { r, what });
+    return what;
+  };
+  C.kidTalent = function (k) {
+    const K = C.kite;
+    if (K.state === 'fly') { K.loop = 1; C.resReact(k, 'laugh', 2.2); G.audio.play('boing', { v: 0.3, p: 1.7 }); G.outcome('kid:loop'); return 'kid:loop'; }
+    C.resReact(k, 'sad', 3); C.interest = K; G.outcome('kid:sad'); return 'kid:sad';
+  };
+  C.windowWave = function (h) {
+    const w = h.windows.filter((q) => !q.attic && !q.bell).sort(() => Math.random() - 0.5)[0];
+    if (w) C.waves.push({ x: w.x, y: w.y, w: w.w, h: w.h, t: 0, col: U.pick(SKINS), hair: U.pick(HAIRS) });
+    if (C.waves.length > 8) C.waves.shift();
+  };
+
+  C.updateExtras = function (dt) {
+    const B = G.bub;
+    for (const b of C.balloons) {
+      b.t += dt;
+      const w = G.windAt(b.x, b.y);
+      const ty = b.free ? -200 : b.ty;
+      b.vx = U.damp(b.vx, w.x * 0.45 + Math.sin(b.t * 0.7 + b.ph) * 8, 0.8, dt);
+      b.vy = U.damp(b.vy, b.y > ty ? -38 : Math.sin(b.t * 1.3 + b.ph) * 6, 0.8, dt);
+      b.x += b.vx * dt; b.y += b.vy * dt;
+      if (b.x < -30) b.x = G.W + 25; if (b.x > G.W + 30) b.x = -25;
+      const d = U.dist(b.x, b.y, B.x, B.y), md = B.r + 18;
+      if (B.state !== 'pop' && d < md) {
+        const nx = (b.x - B.x) / (d || 1), ny = (b.y - B.y) / (d || 1);
+        b.x = B.x + nx * md; b.y = B.y + ny * md;
+        b.vx += nx * 90; b.vy += ny * 90; b.wob = 1;
+        if ((b.bumpT || 0) < G.t) { b.bumpT = G.t + 0.6; G.audio.play('boing', { v: 0.25, p: 1.9 }); G.bubbles.impulse(B, Math.atan2(ny, nx), 0.1); G.outcome('balloon:bump'); }
+      }
+      b.wob = Math.max(0, b.wob - dt * 2);
+    }
+    U.removeIf(C.balloons, (b) => b.y < -150);
+    for (const n of C.notes) { n.life -= dt; n.x += n.vx * dt + Math.sin(n.life * 6) * 0.6; n.y += n.vy * dt; }
+    U.removeIf(C.notes, (n) => n.life <= 0);
+    for (const w of C.waves) w.t += dt;
+    U.removeIf(C.waves, (w) => w.t > 3.5);
+    const K = C.kite;
+    if (K && K.loop > 0) { K.loop = Math.max(0, K.loop - dt * 0.6); K.rot += dt * 8 * K.loop; K.y -= dt * 60 * K.loop; }
+  };
+  C.drawExtras = function (c) {
+    const T = G.town, t = G.t;
+    // bunting between houses
+    for (const g of T.garlands) {
+      g.grow = Math.min(1, g.grow + G.dt * 0.8);
+      const mx = (g.a.x + g.b.x) / 2, my = (g.a.y + g.b.y) / 2 + Math.abs(g.b.x - g.a.x) * 0.12 + 6;
+      const pt = (k) => [(1 - k) * (1 - k) * g.a.x + 2 * (1 - k) * k * mx + k * k * g.b.x, (1 - k) * (1 - k) * g.a.y + 2 * (1 - k) * k * my + k * k * g.b.y];
+      c.strokeStyle = 'rgba(80,60,70,0.7)'; c.lineWidth = 1;
+      c.beginPath();
+      for (let i = 0; i <= 20 * g.grow; i++) { const q = pt(i / 20); if (i === 0) c.moveTo(q[0], q[1]); else c.lineTo(q[0], q[1]); }
+      c.stroke();
+      const nf = Math.floor(14 * g.grow);
+      for (let i = 1; i <= nf; i++) {
+        const q = pt(i / 15), sw = Math.sin(t * 3 + i + g.seed) * 1.5;
+        c.fillStyle = BALLOON[i % BALLOON.length];
+        c.beginPath(); c.moveTo(q[0] - 4, q[1]); c.lineTo(q[0] + 4, q[1]); c.lineTo(q[0] + sw, q[1] + 9); c.closePath(); c.fill();
+      }
+    }
+    // faces waving from windows
+    for (const w of C.waves) {
+      const a = Math.min(1, w.t * 4) * Math.min(1, (3.5 - w.t) * 3);
+      c.save(); c.globalAlpha = a;
+      c.beginPath(); c.rect(w.x - w.w / 2, w.y - w.h / 2, w.w, w.h); c.clip();
+      c.fillStyle = '#ffd890'; c.fillRect(w.x - w.w / 2, w.y - w.h / 2, w.w, w.h);
+      const hr = w.w * 0.26;
+      c.fillStyle = w.hair; c.beginPath(); c.arc(w.x, w.y + w.h * 0.12, hr * 1.1, 0, TAU); c.fill();
+      c.fillStyle = w.col; c.beginPath(); c.arc(w.x, w.y + w.h * 0.16, hr, 0, TAU); c.fill();
+      c.fillStyle = '#2b2238'; c.beginPath(); c.arc(w.x - hr * 0.35, w.y + w.h * 0.14, hr * 0.14, 0, TAU); c.arc(w.x + hr * 0.35, w.y + w.h * 0.14, hr * 0.14, 0, TAU); c.fill();
+      c.strokeStyle = w.col; c.lineWidth = hr * 0.4; c.lineCap = 'round';
+      const wa = Math.sin(w.t * 12) * 0.5;
+      c.beginPath(); c.moveTo(w.x + hr * 0.8, w.y + w.h * 0.4); c.lineTo(w.x + hr * 1.4 + Math.sin(wa) * hr, w.y - w.h * 0.15); c.stroke();
+      c.restore();
+    }
+    // balloons
+    for (const b of C.balloons) {
+      const s = 11, sq = 1 + Math.sin(b.t * 18) * 0.08 * b.wob;
+      c.strokeStyle = 'rgba(255,250,240,0.7)'; c.lineWidth = 0.8;
+      c.beginPath(); c.moveTo(b.x, b.y + s * 1.2); c.quadraticCurveTo(b.x - 6 + Math.sin(b.t * 2) * 4, b.y + s * 2.4, b.x + Math.sin(b.t * 1.5) * 5, b.y + s * 3.8); c.stroke();
+      c.fillStyle = b.col;
+      c.beginPath(); c.ellipse(b.x, b.y, s * sq, s * 1.2 / sq, Math.sin(b.t + b.ph) * 0.1, 0, TAU); c.fill();
+      c.beginPath(); c.moveTo(b.x - 2.5, b.y + s * 1.25); c.lineTo(b.x + 2.5, b.y + s * 1.25); c.lineTo(b.x, b.y + s * 1.1); c.fill();
+      c.fillStyle = 'rgba(255,255,255,0.55)'; c.beginPath(); c.ellipse(b.x - s * 0.35, b.y - s * 0.45, s * 0.22, s * 0.35, -0.5, 0, TAU); c.fill();
+    }
+    // music notes (pictures)
+    for (const n of C.notes) {
+      const a = Math.min(1, n.life / 0.6);
+      c.save(); c.globalAlpha = a; c.fillStyle = n.col; c.strokeStyle = n.col; c.lineWidth = 2;
+      c.beginPath(); c.ellipse(n.x, n.y, 4.5, 3.4, -0.4, 0, TAU); c.fill();
+      c.beginPath(); c.moveTo(n.x + 4, n.y - 1); c.lineTo(n.x + 4, n.y - 15); c.quadraticCurveTo(n.x + 10, n.y - 12, n.x + 9, n.y - 6); c.stroke();
+      c.restore();
+    }
+  };
+
   /* ================= reactions to what happens in the world ================= */
   C.wire = function () {
     if (C.wired) return; C.wired = true;
@@ -918,6 +1164,10 @@
     G.on('dandelions', () => R('curious', 2, 1));
     G.on('fireflies', () => R('amazed', 2, 1));
     G.on('bell', () => R('curious', 1.5, 1));
+    G.on('talent', (e) => { if (Math.random() < 0.6) R(e.what.indexOf('music') === 0 ? 'clap' : 'amazed', 1.6, 1); });
+    G.on('cloudVisitor', () => R('point', 2, 1));
+    G.on('parade', () => R('clap', 3, 2));
+    G.on('freeBurst', () => { if (Math.random() < 0.4) R('laugh', 1.2, 1); });
     G.on('effect', (e) => {
       if (e.tgt === 'house' && /light|glow/.test(e.k)) R('clap', 1.6, 1);
       else if (e.tgt === 'ground' || e.tgt === 'tree') R('joy', 1.2, 1);

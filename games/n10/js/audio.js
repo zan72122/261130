@@ -218,6 +218,21 @@
     }
   };
 
+  // a resident plays a little flute tune
+  A.melody = function (n) {
+    if (!A.ok) return;
+    const songs = [[0, 2, 4, 7, 9, 7, 4], [4, 7, 9, 12, 9, 7], [7, 4, 2, 0, 2, 4, 7], [0, 4, 7, 12, 7, 4, 0], [9, 7, 4, 2, 4, 7, 9]];
+    const song = songs[(Math.max(1, n) - 1) % songs.length];
+    const t0 = A.ctx.currentTime + 0.02;
+    song.forEach((iv, i) => {
+      const f = mtof(72 + iv);
+      const o = osc('sine', f, null, t0 + i * 0.19, 0.38, 0.05, 0.03, 0.6);
+      const l = A.ctx.createOscillator(); l.frequency.value = 5.5; const lg = A.ctx.createGain(); lg.gain.value = f * 0.008;
+      l.connect(lg); lg.connect(o.frequency); l.start(t0 + i * 0.19); l.stop(t0 + i * 0.19 + 0.5);
+      osc('triangle', f * 2, null, t0 + i * 0.19, 0.16, 0.007, 0.02, 0.4);
+    });
+  };
+
   /* ---- tiny formant voices to carry the characters' feelings ---- */
   const VOW = { a: [800, 1200], o: [500, 900], u: [350, 800], e: [500, 1800], i: [320, 2300], m: [300, 1000] };
   const CHAR = { rider: 1.35, kid: 1.4, res1: 1.0, res2: 1.15, old: 0.82, cloud: 0.7, cat: 1.6 };

@@ -155,6 +155,9 @@
         it.vx = U.damp(it.vx, w.x * 0.8 + Math.sin(t * 2 + it.ph) * 20, 1, dt);
         it.vy = U.damp(it.vy, 18 + Math.cos(t * 1.7 + it.ph) * 12, 1, dt);
         if (it.y > 960) it.dead = true;
+      } else if (it.kind === 'fluff') {
+        it.vx = U.damp(it.vx, w.x * 0.5 + Math.sin(t * 0.8 + it.ph) * 10, 0.8, dt);
+        it.vy = U.damp(it.vy, Math.sin(t * 0.9 + it.ph) * 8 + 4, 0.8, dt);
       } else if (it.kind === 'star') {
         it.vx = U.damp(it.vx, w.x * 0.2 + Math.sin(t + it.ph) * 12, 0.8, dt);
         it.vy = U.damp(it.vy, it.y < 520 ? 14 : -6, 0.6, dt);
@@ -195,6 +198,7 @@
         }
       } else if (it.kind === 'seed') R.spr('seed', it.x, it.y, 26, 26, Math.sin(t * 1.4 + it.ph) * 0.4, 1, 1, 1, fade);
       else if (it.kind === 'petal') R.spr('petal', it.x, it.y, 12, 12, t * 2 + it.ph, 1, 1, 1, fade);
+      else if (it.kind === 'fluff') R.spr('fluff', it.x, it.y, 30, 26, Math.sin(t + it.ph) * 0.2, 1, 0.98, 1, fade * 0.95);
       else if (it.kind === 'star') { R.spr('glow', it.x, it.y, 46, 46, 0, 1, 0.95, 0.7, 0.5 * fade, 1); R.spr('star5', it.x, it.y, 24, 24, Math.sin(t * 2 + it.ph) * 0.3, 1, 1, 1, fade); }
     }
   };
@@ -248,11 +252,9 @@
   const RISERS = { star: 1, fluff: 1, lanterncloud: 1, raincloud: 1, candycloud: 1, cloudgarden: 1, moonglow: 1 };
   const INSTANT = { rainbow: 1, starshower: 1, glowpetals: 1, twinklepetals: 1 };
   Wd.popComp = function (c, how) {
-    G.audio.play('pop', { v: 0.6, p: 1 + Math.random() * 0.3 });
-    fx.mist(c.x, c.y, c.r);
-    for (let i = 0; i < 8; i++) fx.spark(c.x + U.rand(-c.r, c.r), c.y + U.rand(-c.r, c.r), [1, 0.9, 1]);
-    for (let i = 0; i < 5; i++) fx.add({ x: c.x + U.rand(-c.r, c.r), y: c.y + U.rand(-c.r, c.r) * 0.5, vx: U.rand(-30, 30), vy: U.rand(-20, 30), life: 3, size: 5, spr: 'drop', a: 0.8, grav: 200, fade: 0, landY: Wd.landYFor(c.x, c.y) });
+    if (how !== 'free') { G.audio.play('pop', { v: 0.7, p: 1 + Math.random() * 0.3 }); G.bubbles.burst(c, { tap: how === 'tap' }); }
     G.emit('compPop', c);
+    G.stats.releases = (G.stats.releases || 0) + 1;
     const ks = c.contents.slice().sort();
     let kinds;
     if (ks.length === 2 && COMBOS[ks.join('+')]) kinds = [COMBOS[ks.join('+')]];
@@ -307,7 +309,7 @@
         if (p.y < 600 && /^(water|light|seed|petal|plain)$/.test(k)) {
           for (const cl of G.sky.clouds) {
             if (cl.kind === 'bank' || cl.grow < 0.8) continue;
-            if (p.age > 0.4 && cl.contains(p.x, p.y)) { Wd.effect(k, cl.face ? 'raincloud' : 'cloud', p.x, p.y, cl); p.done = true; break; }
+            if (p.age > 0.4 && cl.contains(p.x, p.y)) { Wd.effect(k, cl.rainCloud ? 'raincloud' : 'cloud', p.x, p.y, cl); p.done = true; break; }
           }
         }
         if (!p.done && p.y >= p.landY) { Wd.resolveLanding(p); p.done = true; }
@@ -560,7 +562,7 @@
       }
       // companions under the rain fill with water
       for (const cp of G.bubbles.comps) if (Math.abs(cp.x - c.x) < c.w * 0.4 && cp.y > c.y) G.bubbles.compAccept(cp, 'water');
-      if (c.face && Math.random() < dt * 0.6) {
+      if (c.rainCloud && Math.random() < dt * 0.6) {
         G.bubbles.addDrop(c.x + U.rand(-30, 30), c.y + 10, 0, 20, 'fall', 12);
       }
     }
@@ -621,7 +623,7 @@
   };
   Wd.spawnRainCloud = function () {
     if (G.sky.clouds.some((c) => c.face && c.face.base === 'sad')) return false;
-    const friends = G.sky.clouds.filter((c) => c.face);
+    const friends = G.sky.clouds.filter((c) => c.rainCloud);
     if (friends.length >= 2) G.sky.clouds.splice(G.sky.clouds.indexOf(friends[0]), 1);
     const fromLeft = G.bub.x > G.W * 0.5;
     const c = G.sky.cushion(fromLeft ? -150 : G.W + 150, U.rand(200, 330), Math.random() * 99, { w: 190, h: 90, grow: 1 });
@@ -712,18 +714,58 @@
     return true;
   };
 
+
+  // a resident with a talent does it on their own (bubbles, balloons, music, paint...)
+  Wd.residentShow = function (talent) {
+    const C = G.chars;
+    const r = C.residents.find((q) => q.talent === talent) || U.pick(C.residents);
+    if (!r) return false;
+    C.callOut(r); r.out = Math.max(r.out, 0.2); r.outT = Math.max(r.outT, 25);
+    setTimeout(() => C.doTalent(r), 700);
+    C.interest = r;
+    return true;
+  };
+  // a small sleepy cloud drifts in to visit
+  Wd.cloudVisitor = function () {
+    if (G.sky.cushions().length > 8) return false;
+    const fromLeft = G.bub.x > G.W * 0.5;
+    const c = G.sky.cushion(fromLeft ? -120 : G.W + 120, U.rand(170, 330), Math.random() * 99, { w: U.rand(120, 150), h: 66, grow: 1, mini: true });
+    c.face = { emo: 'sleepy', base: 'sleepy', emoT: 0, emoAge: 0, cheer: 0 }; c.mood = 0;
+    c.vx = fromLeft ? 40 : -40;
+    G.chars.interest = c;
+    G.audio.voice('sleepy', 'cloud');
+    G.emit('cloudVisitor', c);
+    return true;
+  };
+  // everybody comes out: music, claps, balloons
+  Wd.parade = function () {
+    const C = G.chars;
+    C.residents.forEach((r, i) => setTimeout(() => { C.callOut(r); r.outT = 30; C.resReact(r, i % 2 ? 'clap' : 'joy', 4, i < 2); }, i * 250));
+    setTimeout(() => G.audio.melody(4), 600);
+    setTimeout(() => Wd.residentShow('balloon'), 1200);
+    setTimeout(() => Wd.residentShow('flags'), 2000);
+    G.emit('parade');
+    return true;
+  };
+
   // director: first appearances are ordered, then varied repeats
   const OPENING = [
     [6, () => Wd.newVine()],
     [22, () => { G.bubbles.addDrop(G.town.fountain.x, G.town.fountain.y - 10, 0, -70, 'rise', 14); G.audio.play('plip'); }],
+    [28, () => Wd.residentShow('bubbles')],
     [34, () => G.chars.spawnFlock()],
+    [44, () => Wd.residentShow('balloon')],
     [50, () => Wd.dandelions()],
+    [58, () => Wd.cloudVisitor()],
     [66, () => Wd.spawnRainCloud()],
+    [76, () => Wd.residentShow('music')],
     [84, () => G.chars.kiteBreak()],
+    [92, () => Wd.residentShow('paint')],
     [100, () => { Wd.phaseTarget = 1; Wd.phaseHold = 70; }],
     [112, () => Wd.newVine()],
     [122, () => Wd.fireflies(10)],
     [138, () => Wd.shootingStar(true)],
+    [146, () => Wd.parade()],
     [156, () => Wd.lanterns()],
     [172, () => Wd.bell()],
   ];
@@ -739,6 +781,9 @@
     { f: () => Wd.bell(), w: 0.5 },
     { f: () => Wd.newVine(), w: 0.6 },
     { f: () => Wd.catWalk(), w: 0.5 },
+    { f: () => Wd.residentShow(U.pick(['bubbles', 'garden', 'lamp', 'music', 'paint', 'flags', 'balloon'])), w: 1.4 },
+    { f: () => Wd.cloudVisitor(), w: 0.6 },
+    { f: () => Wd.parade(), w: 0.3 },
     { f: () => { Wd.eventWind = { x: U.rand(-36, 36), y: U.rand(-14, 10) }; Wd.eventWindT = 7; G.audio.wind(0.7); return true; }, w: 0.6 },
   ];
   Wd.director = { i: 0, next: 190, last: -1 };
@@ -760,7 +805,7 @@
         try { ok = DECK[pick].f() !== false; } catch (e) { console.error(e); ok = true; }
         if (ok) D.last = pick;
       }
-      D.next = t + U.rand(16, 26);
+      D.next = t + U.rand(14, 22);
     }
     // golden hour <-> twilight breathing after the first evening
     if (Wd.phaseHold != null) {
@@ -772,6 +817,174 @@
     if (G.chars.interest && Math.random() < dt / 8) G.chars.interest = null;
   };
 
+
+  /* ================= bursting: droplets, lingering ring, soap marks ================= */
+  Wd.remnants = [];
+  Wd.burstFX = function (x, y, r, o) {
+    o = o || {};
+    const big = !!o.big;
+    // the film snaps back into a ring of droplets that fly out and then fall
+    const n = big ? 40 : Math.round(U.clamp(r / 1.6, 14, 22));
+    let marks = big ? 9 : 2;
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + Math.random() * 0.2;
+      const sp = (big ? U.rand(70, 190) : U.rand(45, 110));
+      const px = x + Math.cos(a) * r * 0.95, py = y + Math.sin(a) * r * 0.95;
+      const landY = Wd.landYFor(px, py);
+      const leaveMark = marks > 0 && (i % Math.max(1, Math.floor(n / (big ? 9 : 2))) === 0);
+      if (leaveMark) marks--;
+      fx.add({ x: px, y: py, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - (big ? 60 : 40), life: 9, size: big ? U.rand(8, 13) : U.rand(6, 9), spr: 'drop', a: 1, grav: 300, drag: 0.6, landY, fade: 0,
+        onLand: (p) => { fx.splash(p.x, landY, big ? 0.6 : 0.35); if (leaveMark) G.town.addMark(p.x, landY, big ? 1.4 : 0.8); } });
+    }
+    // a thin rainbow ring stays in the air for a moment, sags and dribbles
+    const rr = big ? r : Math.max(26, r * 1.25);
+    Wd.remnants.push({ x, y, r: rr, age: 0, life: big ? 5.5 : 5, seed: Math.random() * 6, big, ox: o.ox || 0, oy: o.oy || 0 });
+    if (Wd.remnants.length > 24) Wd.remnants.shift();
+    // "pop!" lines bursting outward + a soft flash where it tore + shimmering mist
+    const nl = big ? 16 : 10;
+    for (let i = 0; i < nl; i++) {
+      const a = i / nl * Math.PI * 2 + 0.2;
+      fx.add({ x: x + Math.cos(a) * rr * 1.05, y: y + Math.sin(a) * rr * 1.05, vx: Math.cos(a) * (big ? 420 : 240), vy: Math.sin(a) * (big ? 420 : 240), rot: a, life: big ? 0.45 : 0.38, size: big ? 70 : 34, size1: 4, sx: 0.16, spr: 'streak', col: [1, 0.97, 0.92], a: 0.95, add: 0.7, drag: 4 });
+    }
+    fx.add({ x, y, life: 0.5, size: rr * (big ? 1.6 : 0.6), size1: rr * (big ? 2.4 : 2.6), spr: big ? 'thinring' : 'ring', col: [1, 0.95, 1], a: big ? 0.7 : 0.8, add: 0.6 });
+    fx.add({ x: x + (o.ox || 0) * r, y: y + (o.oy || 0) * r, life: 0.3, size: r * 0.2, size1: r * (big ? 0.5 : 1.4), spr: 'glow', col: [1, 1, 1], a: big ? 0.4 : 0.75, add: 1 });
+    if (!big) fx.mist(x, y, r);
+    else for (let i = 0; i < 5; i++) { const a = Math.random() * 6.283; fx.add({ x: x + Math.cos(a) * r * 0.85, y: y + Math.sin(a) * r * 0.85, vx: Math.cos(a) * 30, vy: Math.sin(a) * 30, life: 1, size: 40, size1: 90, spr: 'soft', col: U.pick([[1, 0.7, 0.9], [0.7, 0.85, 1], [1, 0.95, 0.7]]), a: 0.25, add: 1, drag: 1 }); }
+    for (let i = 0; i < (big ? 26 : 7); i++) { const a = Math.random() * 6.283, rr = r * Math.sqrt(Math.random()); fx.spark(x + Math.cos(a) * rr, y + Math.sin(a) * rr, U.pick([[1, 0.8, 0.95], [0.8, 0.9, 1], [1, 0.95, 0.75]])); }
+    G.outcome(big ? 'burst:big' : 'burst:small');
+  };
+  Wd.updateRemnants = function (dt) {
+    for (const m of Wd.remnants) {
+      m.age += dt;
+      const k = m.age / m.life;
+      m.sag = k * k * m.r * 0.9;
+      m.dripT = (m.dripT || 0) - dt;
+      if (m.age > 0.6 && m.dripT <= 0 && k < 0.95) {
+        m.dripT = m.big ? 0.12 : 0.22;
+        const sy = 1 - 0.55 * U.smooth(0.15, 1, k);
+        const bx = m.x + U.rand(-0.35, 0.35) * m.r * (1 - k * 0.6), by = m.y + m.sag + m.r * sy * 0.95;
+        const landY = Wd.landYFor(bx, by);
+        fx.add({ x: bx, y: by, vx: 0, vy: 15, life: 8, size: m.big ? 7 : 4.5, spr: 'drop', a: 0.9, grav: 280, landY, fade: 0, onLand: (p) => { if (Math.random() < 0.15) G.town.addMark(p.x, landY, 0.6); fx.ring(p.x, landY, 6, [0.9, 0.95, 1]); } });
+      }
+    }
+    U.removeIf(Wd.remnants, (m) => m.age >= m.life);
+  };
+  Wd.drawRemnants = function () {
+    const R = G.R, t = G.t;
+    for (const m of Wd.remnants) {
+      const k = m.age / m.life;
+      const a = Math.min(1, m.age * 8) * (1 - U.smooth(0.7, 1, k));
+      const sc = 1 - 0.25 * k, sy = 1 - 0.55 * U.smooth(0.15, 1, k);
+      const y = m.y + (m.sag || 0);
+      const h1 = t * 0.7 + m.seed, wob = 1 + 0.03 * Math.sin(t * 9 + m.seed);
+      const c1 = [0.75 + 0.25 * Math.sin(h1), 0.75 + 0.25 * Math.sin(h1 + 2.1), 0.8 + 0.2 * Math.sin(h1 + 4.2)];
+      if (m.big) {
+        // a delicate rainbow hoop of film left hanging where the big bubble was
+        for (let j = 0; j < 3; j++) {
+          const hh = h1 + j * 2.1;
+          R.spr('thinring', m.x, y + j * 1.5, m.r * (2.0 - j * 0.03) * sc * wob, m.r * (2.0 - j * 0.03) * sc * sy / wob, 0, 0.75 + 0.25 * Math.sin(hh), 0.75 + 0.25 * Math.sin(hh + 2.1), 0.8 + 0.2 * Math.sin(hh + 4.2), a * 0.55, 0.6);
+        }
+      } else {
+        R.spr('ring', m.x, y, m.r * 2.1 * sc * wob, m.r * 2.1 * sc * sy / wob, 0, c1[0], c1[1], c1[2], a, 0.35);
+        R.spr('ring', m.x, y + 1, m.r * 1.95 * sc, m.r * 1.95 * sc * sy, 0, c1[2], c1[0], c1[1], a * 0.7, 0.6);
+        R.spr('thinring', m.x, y, m.r * 2.3 * sc, m.r * 2.3 * sc * sy, 0, 1, 1, 1, a * 0.5, 0.8);
+      }
+      // the heavy droplet gathering at the bottom of the ring
+      R.spr('drop', m.x, y + m.r * sc * sy * 0.98, 6 + m.r * 0.08, 8 + m.r * 0.1, 0, 1, 1, 1, a);
+    }
+  };
+
+  /* ================= tap on empty sky: call the ride bubble over ================= */
+  Wd.steerTo = function (x, y) {
+    const B = G.bub;
+    const dx = x - B.x, dy = y - B.y, L = Math.hypot(dx, dy) || 1;
+    Wd.pref = { x: dx / L * 62, y: dy / L * 55 }; Wd.prefT = 8;
+    G.gust.x += dx / L * 70; G.gust.y += dy / L * 50;
+    B.vx += dx / L * 80; B.vy += dy / L * 75;
+    // swirl rings pulling in toward the tap, and a sparkle path from the bubble
+    for (let i = 0; i < 3; i++) fx.add({ x, y, life: 0.9 + i * 0.2, size: 90 - i * 18, size1: 8, spr: 'ring', col: [1, 0.97, 0.9], a: 0.55, add: 0.6 });
+    for (let i = 0; i < 10; i++) {
+      const k = i / 9;
+      fx.add({ x: U.lerp(B.x, x, k) + U.rand(-8, 8), y: U.lerp(B.y, y, k) + U.rand(-8, 8), vx: dx / L * 30, vy: dy / L * 30, life: 0.5 + k * 0.6, size: 10, size1: 0, spr: 'spark', col: [1, 0.95, 0.8], add: 1, drag: 1 });
+    }
+    for (let i = 0; i < 6; i++) fx.streak(x - dx / L * 60 + U.rand(-30, 30), y - dy / L * 60 + U.rand(-30, 30), dx / L * 500, dy / L * 500);
+    G.audio.wind(0.6);
+    G.audio.play('chime', { i: 4, v: 0.5 });
+    G.outcome('tap:steer');
+  };
+
+  /* ================= clouds: wake up, giggle, shower, rainbow ================= */
+  Wd.tapCloud = function (cl, x, y) {
+    const C = G.chars, A = G.audio;
+    cl.poke(x, y, 0, 110, 60); cl.squishV += 3;
+    A.play('cloudBounce', { v: 0.6 });
+    for (let i = 0; i < 6; i++) fx.add({ x: x + U.rand(-20, 20), y: y + U.rand(-10, 10), vx: U.rand(-50, 50), vy: U.rand(-50, 10), life: 1.2, size: 14, size1: 30, spr: 'smoke', col: [1, 0.96, 0.96], a: 0.6, drag: 1.5 });
+    if (cl.rainCloud && cl.face && cl.face.base === 'sad') { Wd.cheer(cl, 1); return 'raincloud'; }
+    if (cl.kind === 'bank') {
+      cl.taps = (cl.tapT && G.t - cl.tapT < 8) ? (cl.taps || 0) + 1 : 1; cl.tapT = G.t;
+      const d = G.bubbles.addDrop(x, cl.y + 10, 0, 10, 'fall', 13); d.landY = 0;
+      if (cl.taps >= 3) { cl.rain = 4; G.outcome('bank:drizzle'); }
+      return 'bank';
+    }
+    const st = cl.mood || 0;
+    if (!cl.face) cl.face = { emo: 'surprise', base: 'calm', emoT: 1.2, emoAge: 0, cheer: 0 };
+    const f = cl.face;
+    f.emoAge = 0;
+    let what;
+    if (st === 0) {
+      // fast asleep -> wakes up with a start, then smiles
+      f.emo = 'surprise'; f.emoT = 1.1; f.base = 'calm';
+      setTimeout(() => { f.emo = 'joy'; f.emoT = 1.6; }, 1100);
+      C.voiceAt && C.voiceAt('surprise', 'cloud');
+      G.audio.voice('surprise', 'cloud');
+      const d = G.bubbles.addDrop(x, cl.y + 10, 0, 10, 'fall', 13); d.landY = 0;
+      cl.mood = 1; what = 'cloud:wake';
+    } else if (st === 1) {
+      // ticklish: giggles and sprinkles a light drizzle
+      f.emo = 'laugh'; f.emoT = 2.2; cl.rain = Math.max(cl.rain, 3);
+      G.audio.voice('laugh', 'cloud');
+      cl.mood = 2; what = 'cloud:giggle';
+    } else if (st === 2) {
+      // too much tickling: grumpy, pours rain on the town...
+      f.emo = 'angry'; f.emoT = 6; f.base = 'grumpy'; cl.rain = 7; cl.tintT = [0.84, 0.86, 0.94];
+      G.audio.voice('angry', 'cloud');
+      cl.mood = 3; what = 'cloud:storm';
+      setTimeout(() => { if (cl.mood === 3) { f.base = 'joy'; f.emo = 'joy'; f.emoT = 3; cl.tintT = [1, 1, 1]; cl.rain = 0; G.sky.addRainbow(cl.x, 60); cl.mood = 4; G.outcome('cloud:rainbow'); } }, 7000);
+    } else {
+      // a happy cloud gives a little present: a flower on top and a tuft of fluff
+      f.emo = 'love'; f.emoT = 2.5; f.base = 'joy';
+      cl.flowers.push({ ox: U.rand(-0.3, 0.3) * cl.w, oy: 0, kind: U.randi(0, 5), grow: 0 });
+      if (cl.flowers.length > 6) cl.flowers.shift();
+      Wd.addItem('fluff', x, y + 20, { vy: 20, life: 40, r: 16 });
+      G.audio.play('grow');
+      G.audio.voice('love', 'cloud');
+      what = 'cloud:gift';
+    }
+    G.outcome(what);
+    return what;
+  };
+  // pulling a cloud apart with a finger makes two clouds
+  Wd.splitCloud = function (cl, x, y) {
+    if (cl.kind === 'bank' || cl.puffs.length < 10) return false;
+    const dir = x < cl.x ? -1 : 1;
+    const moved = cl.puffs.filter((p) => p.ox * dir > 0).slice(0, Math.floor(cl.puffs.length * 0.45));
+    if (moved.length < 4) return false;
+    const nc = G.sky.cushion(x, y, Math.random() * 99, { w: cl.w * 0.55, h: cl.h * 0.85, grow: 1 });
+    nc.puffs = moved.map((p) => Object.assign({}, p, { ox: p.ox - dir * cl.w * 0.25, dx: 0, dy: 0 }));
+    nc.puffs.sort((a, b) => b.oy - a.oy);
+    nc.top = Math.min(...nc.puffs.map((p) => p.oy - p.r));
+    cl.puffs = cl.puffs.filter((p) => moved.indexOf(p) < 0);
+    cl.w *= 0.65;
+    nc.face = { emo: 'surprise', base: 'calm', emoT: 1.2, emoAge: 0, cheer: 0 }; nc.mood = 1;
+    if (!cl.face) cl.face = { emo: 'surprise', base: 'calm', emoT: 1.2, emoAge: 0, cheer: 0 };
+    else { cl.face.emo = 'surprise'; cl.face.emoT = 1.2; }
+    cl.mood = Math.max(cl.mood || 0, 1);
+    setTimeout(() => { nc.face.emo = 'laugh'; nc.face.emoT = 1.6; if (cl.face) { cl.face.emo = 'laugh'; cl.face.emoT = 1.6; } }, 1200);
+    G.audio.play('fluff'); G.audio.voice('surprise', 'cloud');
+    G.outcome('cloud:split');
+    return true;
+  };
+
   Wd.update = function (dt) {
     Wd.updateWind(dt);
     Wd.updateItems(dt);
@@ -779,6 +992,7 @@
     Wd.updateWeather(dt);
     Wd.updateRainClouds(dt);
     Wd.updateDirector(dt);
+    Wd.updateRemnants(dt);
     fx.update(dt);
   };
 })();

@@ -39,12 +39,40 @@
       seed: Math.random() * 3, state: 'inflate', st: 0, popT: 0, pop: [0, 0, 0],
       vort: [[0, 0, 0, 0.5], [0, 0, 0, 0.5], [0, 0, 0, 0.5]], vspin: [0, 0, 0], vi: 0,
       drip: 0.3, lastBounce: -9, bounces: 0, pops: 0, tapTimes: [], speed: 0,
+      dye: [[0, 0, 0.3, 0], [0, 0, 0.3, 0], [0, 0, 0.3, 0]], dyeAge: [99, 99, 99], dyes: 0, grab: null,
     }, mkWob()));
-    BB.comps = []; BB.frees = []; BB.drops = []; BB.held = [];
+    BB.comps = []; BB.frees = []; BB.drops = []; BB.held = []; BB.bursts = [];
     return B;
   };
   BB.targetR = () => 228 + 92 * G.vivid + Math.min(40, G.bub.water);
 
+  // q (bubble-local, -1..1, y down) -> film flow coordinate p used by the shader
+  BB.filmCoord = function (lx, ly) {
+    const B = G.bub;
+    const r2 = Math.min(1, lx * lx + ly * ly), z = Math.sqrt(1 - r2);
+    let px = lx * (1 + 0.28 * (1 - z)), py = ly * (1 + 0.28 * (1 - z));
+    const sw = (v) => {
+      if (!v[2]) return;
+      const dx = px - v[0], dy = py - v[1];
+      const a = v[2] * Math.exp(-(dx * dx + dy * dy) / (v[3] * v[3])), c = Math.cos(a), sn = Math.sin(a);
+      px = v[0] + c * dx - sn * dy; py = v[1] + sn * dx + c * dy;
+    };
+    sw(B.vort[0]); sw(B.vort[1]); sw(B.vort[2]);
+    const dx = px - 0.16, dy = py + 0.04;
+    const a = (1.7 + 0.6 * Math.sin(G.t * 0.045 + B.seed * 3)) * Math.exp(-(dx * dx + dy * dy) * 1.5), c = Math.cos(a), sn = Math.sin(a);
+    return [0.16 + c * dx - sn * dy, -0.04 + sn * dx + c * dy];
+  };
+  // a tap pours fresh soap into the film: a new colour patch that keeps swirling for a long time
+  BB.addDye = function (lx, ly) {
+    const B = G.bub;
+    let slot = 0;
+    for (let i = 1; i < 3; i++) if (B.dyeAge[i] > B.dyeAge[slot]) slot = i;
+    const p = BB.filmCoord(lx, ly);
+    B.dye[slot] = [p[0], p[1], 0.2, 1.25];
+    B.dyeAge[slot] = 0;
+    B.dyes++;
+    return slot;
+  };
   BB.addVortex = function (lx, ly, spin, size) {
     const B = G.bub;
     // reuse the weakest slot
@@ -58,7 +86,7 @@
     const B = G.bub, W = G.W, H = G.H;
     B.st += dt;
     if (B.state === 'pop') {
-      B.pop[2] = Math.min(2.4, B.pop[2] + dt * 13);
+      B.pop[2] = Math.min(2.4, B.pop[2] + dt * 9);
       if (B.st > 0.32) { B.state = 'inflate'; B.st = 0; B.r = B.rT * 0.12; B.thick = 1.0; B.pop = [0, 0, 0]; B.drip = 0; G.emit('inflate'); }
     } else if (B.state === 'inflate') {
       const rt = BB.targetR();
@@ -71,9 +99,21 @@
       B.rT = BB.targetR();
       B.r = U.damp(B.r, B.rT, 0.4, dt);
     }
+    for (let i = 0; i < 3; i++) {
+      B.dyeAge[i] += dt;
+      const d = B.dye[i];
+      if (d[3] > 0) {
+        d[2] = Math.min(0.42, d[2] + dt * 0.25);           // the poured colour spreads out
+        if (B.dyeAge[i] > 25) d[3] = Math.max(0, d[3] - dt / 70);  // ...and fades very slowly
+      }
+    }
     // ---- motion ----
     const w = G.windAt(B.x, B.y);
     let ax = (w.x - B.vx) * 0.85, ay = (w.y - B.vy) * 0.85;
+    if (B.grab) {
+      // held by a finger: an elastic pull toward it
+      ax = (B.grab.x - B.x) * 9 - B.vx * 3.2; ay = (B.grab.y - B.y) * 9 - B.vy * 3.2;
+    }
     ay += Math.sin(G.t * 0.37 + B.seed) * 3;
     const r = B.r;
     const mx = Math.min(r * 0.8, W * 0.35);
@@ -93,8 +133,9 @@
       collideRoofs(B, dt);
     }
     // ---- wobble: stretch along motion ----
-    const ang = Math.atan2(B.vy, B.vx), e = Math.min(0.06, B.speed / 900 * 0.06);
-    const eq = [e * Math.cos(2 * ang), e * Math.sin(2 * ang), 0, 0, 0, 0];
+    let ang = Math.atan2(B.vy, B.vx), e = Math.min(0.06, B.speed / 900 * 0.06);
+    if (B.grab) { const gx = B.grab.x - B.x, gy = B.grab.y - B.y; ang = Math.atan2(gy, gx); e = Math.min(0.16, Math.hypot(gx, gy) / B.r * 0.22 + 0.03); }
+    const eq = [e * Math.cos(2 * ang), e * Math.sin(2 * ang), B.grab ? e * 0.5 * Math.cos(3 * ang) : 0, B.grab ? e * 0.5 * Math.sin(3 * ang) : 0, 0, 0];
     stepWob(B, dt, 55, 2.0, eq);
     // idle shimmer
     B.wobV[2] += Math.sin(G.t * 1.7 + B.seed) * 0.004;
@@ -106,7 +147,7 @@
     }
     // ---- film thins over time ----
     if (B.state === 'ok') {
-      B.thick -= dt / 85 * (1 + Math.min(1, B.speed / 400) * 0.4);
+      B.thick -= dt / 70 * (1 + Math.min(1, B.speed / 400) * 0.4);
       if (B.thick <= 0) BB.popMain(0, -0.7);
       B.water = Math.max(0, B.water - dt / 7);
       B.drip += dt / 32 * (0.6 + (1 - Math.min(1, B.thick)) * 0.8);
@@ -143,6 +184,7 @@
     BB.updateFrees(dt);
     BB.updateDrops(dt);
     BB.updateBerries(dt);
+    BB.updateBursts(dt);
     // tap history decay
     U.removeIf(B.tapTimes, (tt) => G.t - tt > 4);
   };
@@ -228,12 +270,11 @@
     if (B.state === 'pop') return;
     B.state = 'pop'; B.st = 0; B.pop = [ox || 0, oy || -0.7, 0.02]; B.pops++;
     G.audio.play('bigPop');
-    // ring of droplets flies off and rains down on the town
-    const n = 26;
-    for (let i = 0; i < n; i++) {
-      const a = (i / n) * Math.PI * 2;
-      const x = B.x + Math.cos(a) * B.r, y = B.y + Math.sin(a) * B.r;
-      G.world.spawnFallingWater(x, y, Math.cos(a) * U.rand(40, 120) + B.vx * 0.3, Math.sin(a) * U.rand(40, 110) - 30, i % 4 === 0 ? 0.55 : 0.0);
+    G.world.burstFX(B.x, B.y, B.r, { big: true, ox: ox || 0, oy: oy || -0.7 });
+    // a few heavy drops are worth catching again
+    for (let i = 0; i < 5; i++) {
+      const a = Math.PI * (0.15 + 0.7 * i / 4);
+      G.world.spawnFallingWater(B.x + Math.cos(a) * B.r, B.y + Math.sin(a) * B.r * 0.8, Math.cos(a) * 40, 10, 0.55);
     }
     for (let i = 0; i < 24; i++) {
       const a = Math.random() * Math.PI * 2, rr = B.r * Math.sqrt(Math.random());
@@ -267,8 +308,8 @@
   };
   BB.addComp = function (c) {
     if (BB.comps.length >= MAXC) {
-      // the oldest friend floats up to the sky and becomes a star
-      const old = BB.comps.shift();
+      // the friend at the very end of the line floats up to the sky and becomes a star
+      const old = BB.comps.pop();
       G.world.compToStar(old);
     }
     BB.comps.push(c);
@@ -429,16 +470,18 @@
   /* ================= free bubbles ================= */
   BB.addFree = function (x, y, vx, vy, r, contents) {
     if (BB.frees.length > 36) { const o = BB.frees.find((f) => !f.dead); if (o) BB.popFree(o); }
-    const f = Object.assign({ x, y, vx: vx || 0, vy: vy || -20, r: r || U.rand(14, 24), age: 0, life: U.rand(70, 110), seed: Math.random() * 9, contents: contents || [], dead: false }, mkWob());
+    const f = Object.assign({ x, y, vx: vx || 0, vy: vy || -20, r: r || U.rand(18, 28), age: 0, life: U.rand(70, 110), seed: Math.random() * 9, contents: contents || [], dead: false }, mkWob());
     BB.impulse(f, Math.random() * 6, 0.5);
     BB.frees.push(f);
     return f;
   };
-  BB.popFree = function (f) {
+  BB.popFree = function (f, how) {
+    if (f.dead) return;
     f.dead = true;
-    G.audio.play('pop', { v: 0.4, p: 1.4 });
-    for (let i = 0; i < 6; i++) G.fx.spark(f.x, f.y, [1, 0.9, 1]);
-    G.fx.mist(f.x, f.y, f.r);
+    BB.burst(f, { tap: how === 'tap' });
+    G.audio.play('pop', { v: how === 'tap' ? 0.7 : 0.4, p: 1.1 + 18 / Math.max(10, f.r) * 0.25 });
+    if (how === 'tap') { G.outcome('free:burst'); G.emit('freeBurst', f); }
+    if (f.contents && f.contents.length) G.world.popComp({ x: f.x, y: f.y, r: f.r, vx: f.vx, vy: f.vy, contents: f.contents }, 'free');
   };
   BB.updateFrees = function (dt) {
     for (const f of BB.frees) {
@@ -463,6 +506,20 @@
   BB.freeAt = function (x, y, pad) {
     for (const f of BB.frees) if (!f.dead && U.dist(x, y, f.x, f.y) < f.r + (pad || 0)) return f;
     return null;
+  };
+
+  /* ================= bursting (はじける) ================= */
+  BB.bursts = [];
+  BB.burst = function (o, opt) {
+    opt = opt || {};
+    const a = Math.random() * Math.PI * 2;
+    BB.bursts.push({ x: o.x, y: o.y, r: o.r, wob: o.wob ? o.wob.slice() : [0, 0, 0, 0, 0, 0], seed: o.seed || 0, t: 0, pop: [Math.cos(a) * 0.6, Math.sin(a) * 0.6, 0.02],
+      water: o.contents && o.contents.indexOf('water') >= 0, glow: o.contents && o.contents.indexOf('light') >= 0 });
+    G.world.burstFX(o.x, o.y, o.r, { tap: opt.tap });
+  };
+  BB.updateBursts = function (dt) {
+    for (const b of BB.bursts) { b.t += dt; b.pop[2] = Math.min(2.4, 0.02 + b.t * 8); }
+    U.removeIf(BB.bursts, (b) => b.t > 0.3);
   };
 
   /* ================= water drops (雫) ================= */
@@ -607,6 +664,7 @@
       }
     }
     for (const f of BB.frees) R.drawBubble(bubParams(f, { thick: 0.7, irid: 1.0, alpha: Math.min(1, f.age * 3) }));
+    for (const b of BB.bursts) R.drawBubble(bubParams(b, { thick: 0.7, irid: 1.2, pop: b.pop, alpha: 1 - b.t * 2.5, water: b.water ? [0.12, 0, 1, 1] : null, glow: b.glow ? [GLOWC[0], GLOWC[1], GLOWC[2], 0.5] : null }));
     const all = BB.comps.concat(BB.held);
     for (const c of all) {
       const hasW = c.contents.indexOf('water') >= 0, hasL = c.contents.indexOf('light') >= 0;
@@ -628,7 +686,7 @@
     R.beginBubbles();
     const irid = U.clamp(0.72 + 0.25 * G.vivid + 0.35 * (1 - Math.min(1, B.thick)), 0, 1.15);
     R.drawBubble(bubParams(B, {
-      thick: 0.3 + 0.7 * Math.min(1.3, Math.max(0.02, B.thick)), irid, vort: B.vort, pop: B.state === 'pop' ? B.pop : null,
+      thick: 0.3 + 0.7 * Math.min(1.3, Math.max(0.02, B.thick)), irid, vort: B.vort, dye: B.dye, pop: B.state === 'pop' ? B.pop : null,
     }));
     // hanging drip at the bottom
     if (B.state === 'ok' && B.drip > 0.08) {
