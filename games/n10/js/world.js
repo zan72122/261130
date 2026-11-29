@@ -122,7 +122,8 @@
     for (const p of P) {
       const k = U.clamp(p.life / p.max, 0, 1);
       const s = p.size1 == null ? p.size : U.lerp(p.size1, p.size, k);
-      const a = p.a * (p.fade ? Math.min(1, k * 3) : 1);
+      let a = p.a * (p.fade ? Math.min(1, k * 3) : 1);
+      if (p.tw) a *= 0.45 + 0.55 * Math.abs(Math.sin(G.t * p.tw + p.x));
       R.spr(p.spr, p.x, p.y, s, s * (p.sx === 1 ? 1 : p.sx), p.rot, p.col[0], p.col[1], p.col[2], a, p.add);
     }
   };
@@ -253,6 +254,7 @@
   const INSTANT = { rainbow: 1, starshower: 1, glowpetals: 1, twinklepetals: 1 };
   Wd.popComp = function (c, how) {
     if (how !== 'free') { G.audio.play('pop', { v: 0.7, p: 1 + Math.random() * 0.3 }); G.bubbles.burst(c, { tap: how === 'tap' }); }
+    if (how === 'tap' || how === 'drop') Wd.onBurst(c.x, c.y, c.r, 'friend');
     G.emit('compPop', c);
     G.stats.releases = (G.stats.releases || 0) + 1;
     const ks = c.contents.slice().sort();
@@ -571,8 +573,16 @@
     const f = G.town.fountain;
     f.level = f.level || 1;
     f.t = (f.t || 0) + dt;
-    if (Math.random() < dt * (6 + f.level * 4)) {
-      fx.add({ x: f.x + U.rand(-2, 2), y: f.y - 2, vx: U.rand(-28, 28), vy: -U.rand(60, 90) - f.level * 15, life: 2, size: 4.5, spr: 'drop', col: f.glow ? [1, 0.9, 0.7] : [1, 1, 1], a: 0.85, grav: 210, landY: f.baseY - 2, fade: 0 });
+    if (Math.random() < dt * (6 + f.level * 5)) {
+      const wc = f.colorI ? FOUNT[f.colorI % FOUNT.length] : [1, 1, 1];
+      fx.add({ x: f.x + U.rand(-2, 2), y: f.y - 2, vx: U.rand(-24, 24) * (1 + f.level * 0.1), vy: -U.rand(60, 90) - f.level * 22, life: 3, size: 4.5 + f.level * 0.4, spr: 'drop', col: wc, a: 0.85, grav: 210, landY: f.baseY - 2, fade: 0 });
+    }
+    // a soap fountain: small bubbles keep rising from the plaza, ready to be popped
+    f.bubT = (f.bubT == null ? 3 : f.bubT) - dt;
+    const want = 5 + Math.min(4, f.level);
+    if (f.bubT <= 0) {
+      f.bubT = f.level >= 4 ? 2.2 : 4.5;
+      if (G.bubbles.frees.length < want) G.bubbles.addFree(f.x + U.rand(-14, 14), f.y - 16, U.rand(-14, 14), -U.rand(22, 34), U.rand(20, 30));
     }
     if (f.t > 15 - f.level * 2.5) {
       f.t = 0;
@@ -752,20 +762,17 @@
   const OPENING = [
     [6, () => Wd.newVine()],
     [22, () => { G.bubbles.addDrop(G.town.fountain.x, G.town.fountain.y - 10, 0, -70, 'rise', 14); G.audio.play('plip'); }],
-    [28, () => Wd.residentShow('bubbles')],
+    [14, () => Wd.soapStream(5)],
     [34, () => G.chars.spawnFlock()],
-    [44, () => Wd.residentShow('balloon')],
+    [44, () => Wd.cloudVisitor()],
     [50, () => Wd.dandelions()],
-    [58, () => Wd.cloudVisitor()],
     [66, () => Wd.spawnRainCloud()],
-    [76, () => Wd.residentShow('music')],
+    [76, () => Wd.soapStream(6)],
     [84, () => G.chars.kiteBreak()],
-    [92, () => Wd.residentShow('paint')],
     [100, () => { Wd.phaseTarget = 1; Wd.phaseHold = 70; }],
     [112, () => Wd.newVine()],
     [122, () => Wd.fireflies(10)],
     [138, () => Wd.shootingStar(true)],
-    [146, () => Wd.parade()],
     [156, () => Wd.lanterns()],
     [172, () => Wd.bell()],
   ];
@@ -781,9 +788,8 @@
     { f: () => Wd.bell(), w: 0.5 },
     { f: () => Wd.newVine(), w: 0.6 },
     { f: () => Wd.catWalk(), w: 0.5 },
-    { f: () => Wd.residentShow(U.pick(['bubbles', 'garden', 'lamp', 'music', 'paint', 'flags', 'balloon'])), w: 1.4 },
+    { f: () => Wd.soapStream(5), w: 1.2 },
     { f: () => Wd.cloudVisitor(), w: 0.6 },
-    { f: () => Wd.parade(), w: 0.3 },
     { f: () => { Wd.eventWind = { x: U.rand(-36, 36), y: U.rand(-14, 10) }; Wd.eventWindT = 7; G.audio.wind(0.7); return true; }, w: 0.6 },
   ];
   Wd.director = { i: 0, next: 190, last: -1 };
@@ -833,8 +839,10 @@
       const landY = Wd.landYFor(px, py);
       const leaveMark = marks > 0 && (i % Math.max(1, Math.floor(n / (big ? 9 : 2))) === 0);
       if (leaveMark) marks--;
-      fx.add({ x: px, y: py, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - (big ? 60 : 40), life: 9, size: big ? U.rand(8, 13) : U.rand(6, 9), spr: 'drop', a: 1, grav: 300, drag: 0.6, landY, fade: 0,
+      fx.add({ x: px, y: py, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - (big ? 60 : 40), life: 9, size: big ? U.rand(8, 13) : U.rand(10, 14), spr: 'drop', a: 1, grav: 300, drag: 0.6, landY, fade: 0,
         onLand: (p) => { fx.splash(p.x, landY, big ? 0.6 : 0.35); if (leaveMark) G.town.addMark(p.x, landY, big ? 1.4 : 0.8); } });
+      // each droplet glints as it flies
+      if (!big) fx.add({ x: px, y: py, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 40, life: 0.9, size: 12, size1: 3, spr: 'spark', col: [[1, 0.7, 0.85], [0.7, 0.9, 1], [1, 0.95, 0.65], [0.7, 1, 0.8]][i % 4], a: 1, add: 1, grav: 300, drag: 0.6 });
     }
     // a thin rainbow ring stays in the air for a moment, sags and dribbles
     const rr = big ? r : Math.max(26, r * 1.25);
@@ -846,11 +854,25 @@
       const a = i / nl * Math.PI * 2 + 0.2;
       fx.add({ x: x + Math.cos(a) * rr * 1.05, y: y + Math.sin(a) * rr * 1.05, vx: Math.cos(a) * (big ? 420 : 240), vy: Math.sin(a) * (big ? 420 : 240), rot: a, life: big ? 0.45 : 0.38, size: big ? 70 : 34, size1: 4, sx: 0.16, spr: 'streak', col: [1, 0.97, 0.92], a: 0.95, add: 0.7, drag: 4 });
     }
-    fx.add({ x, y, life: 0.5, size: rr * (big ? 1.6 : 0.6), size1: rr * (big ? 2.4 : 2.6), spr: big ? 'thinring' : 'ring', col: [1, 0.95, 1], a: big ? 0.7 : 0.8, add: 0.6 });
+    fx.add({ x, y, life: 0.5, size: rr * (big ? 1.6 : 0.6), size1: rr * (big ? 2.4 : 3.4), spr: big ? 'thinring' : 'ring', col: [1, 0.95, 1], a: big ? 0.7 : 0.95, add: 0.6 });
+    if (!big) { fx.add({ x, y, life: 0.8, size: rr * 0.8, size1: rr * 4.2, spr: 'thinring', col: [0.8, 0.9, 1], a: 0.7, add: 0.7 }); for (let i = 0; i < 3; i++) fx.add({ x: x + U.rand(-8, 8), y: y + U.rand(-8, 8), life: 0.8, size: rr, size1: rr * 2.4, spr: 'soft', col: [[1, 0.7, 0.9], [0.7, 0.85, 1], [1, 0.95, 0.7]][i], a: 0.45, add: 1 }); }
     fx.add({ x: x + (o.ox || 0) * r, y: y + (o.oy || 0) * r, life: 0.3, size: r * 0.2, size1: r * (big ? 0.5 : 1.4), spr: 'glow', col: [1, 1, 1], a: big ? 0.4 : 0.75, add: 1 });
     if (!big) fx.mist(x, y, r);
     else for (let i = 0; i < 5; i++) { const a = Math.random() * 6.283; fx.add({ x: x + Math.cos(a) * r * 0.85, y: y + Math.sin(a) * r * 0.85, vx: Math.cos(a) * 30, vy: Math.sin(a) * 30, life: 1, size: 40, size1: 90, spr: 'soft', col: U.pick([[1, 0.7, 0.9], [0.7, 0.85, 1], [1, 0.95, 0.7]]), a: 0.25, add: 1, drag: 1 }); }
     for (let i = 0; i < (big ? 26 : 7); i++) { const a = Math.random() * 6.283, rr = r * Math.sqrt(Math.random()); fx.spark(x + Math.cos(a) * rr, y + Math.sin(a) * rr, U.pick([[1, 0.8, 0.95], [0.8, 0.9, 1], [1, 0.95, 0.75]])); }
+    // rainbow glitter that hangs in the air where it popped and twinkles while slowly drifting down
+    const RB = [[1, 0.55, 0.7], [1, 0.8, 0.45], [1, 1, 0.6], [0.6, 1, 0.7], [0.55, 0.85, 1], [0.8, 0.6, 1]];
+    const ng = big ? 30 : 22;
+    for (let i = 0; i < ng; i++) {
+      const a = Math.random() * 6.283, rr = (big ? r : Math.max(r, 24)) * (0.4 + 0.9 * Math.random());
+      fx.add({ x: x + Math.cos(a) * rr, y: y + Math.sin(a) * rr, vx: Math.cos(a) * 14, vy: U.rand(4, 12), life: U.rand(7, 10), size: U.rand(10, 18), spr: 'spark', col: RB[i % RB.length], a: 1, add: 1, drag: 0.3, tw: U.rand(3, 6), rot: Math.random() });
+      if (i % 3 === 0) fx.add({ x: x + Math.cos(a) * rr, y: y + Math.sin(a) * rr, vx: Math.cos(a) * 14, vy: U.rand(4, 12), life: U.rand(6, 9), size: 26, spr: 'glow', col: RB[i % RB.length], a: 0.35, add: 1, drag: 0.3, tw: 2 });
+    }
+    // the droplets gather into a small rainbow puddle under the spot (or right there, if near the ground)
+    const py = y > 770 ? y + r * 0.5 : Wd.landYFor(x, y);
+    const delay = y > 770 ? 150 : Math.min(2200, Math.sqrt(2 * Math.max(0, py - y) / 300) * 1000 + 250);
+    setTimeout(() => { G.town.addMark(x + U.rand(-6, 6), py, big ? 2.2 : 1.35, true); }, delay);
+    G.stats.bursts = (G.stats.bursts || 0) + 1;
     G.outcome(big ? 'burst:big' : 'burst:small');
   };
   Wd.updateRemnants = function (dt) {
@@ -985,6 +1007,146 @@
     return true;
   };
 
+
+  /* ================= the fountain answers taps ================= */
+  const FOUNT = [[1, 1, 1], [1, 0.75, 0.85], [0.7, 0.9, 1], [1, 0.95, 0.6], [0.75, 1, 0.8], [0.9, 0.75, 1]];
+  Wd.fountainHit = function (x, y) {
+    const f = G.town.fountain;
+    return Math.pow((x - f.x) / 70, 2) + Math.pow((y - (f.baseY - 14)) / 42, 2) < 1;
+  };
+  Wd.tapFountain = function () {
+    const f = G.town.fountain, T = G.town, A = G.audio, C = G.chars;
+    f.level = Math.min(7, (f.level || 1) + 1);
+    f.taps = (f.taps || 0) + 1;
+    // a big splash right away
+    for (let i = 0; i < 34; i++) fx.add({ x: f.x + U.rand(-4, 4), y: f.y - 4, vx: U.rand(-70, 70), vy: -U.rand(230, 360), life: 4, size: U.rand(5, 9), spr: 'drop', col: f.colorI ? FOUNT[f.colorI % FOUNT.length] : [1, 1, 1], a: 0.95, grav: 300, landY: f.baseY + U.rand(-8, 10), fade: 0, onLand: (p) => { if (Math.random() < 0.3) fx.ring(p.x, p.landY, 8, [0.9, 0.95, 1]); } });
+    fx.ring(f.x, f.baseY, 60, [0.85, 0.95, 1]);
+    fx.add({ x: f.x, y: f.y - 30, life: 0.7, size: 30, size1: 120, spr: 'soft', col: [0.85, 0.95, 1], a: 0.4, add: 1 });
+    A.play('splash'); A.play('chime', { i: 3 + f.level });
+    // ...and the plaza keeps growing with every tap
+    const lv = f.taps;
+    if (lv === 2) { for (let i = 0; i < 4; i++) { const a = i / 4 * 6.283 + 0.4; T.lamps.push({ x: f.x + Math.cos(a) * 120, y: f.baseY + Math.sin(a) * 36 + 4, s: T.scaleAt(f.baseY) }); } A.play('light'); }
+    if (lv >= 3) { f.colorI = (f.colorI || 0) + 1; f.glow = 1; }
+    if (lv === 4) { for (let i = 0; i < 6; i++) G.bubbles.addFree(f.x + U.rand(-20, 20), f.y - 20, U.rand(-30, 30), -U.rand(40, 70), U.rand(20, 30)); }
+    if (lv === 5) { for (let i = 0; i < 10; i++) T.addFlower(f.x + Math.cos(i / 10 * 6.283) * 75, f.baseY + Math.sin(i / 10 * 6.283) * 24 + 6, i % 6, 1.4); A.play('grow'); }
+    if (lv >= 6) { Wd.parade(); }
+    const kid = C.kid; if (kid) C.resReact(kid, 'joy', 2.2);
+    G.addVivid(0.01);
+    G.outcome('fountain:' + Math.min(lv, 6));
+    return lv;
+  };
+
+  /* ================= the town answers taps: a ripple of lights ================= */
+  Wd.townRipple = function (x, y) {
+    let n = 0;
+    for (const w of G.town.windows) {
+      const d = U.dist(w.x, w.y, x, y);
+      if (d < 160 && !w.player) {
+        n++;
+        setTimeout(() => { w.player = true; w.lit = Math.max(w.lit, 0.6); fx.add({ x: w.x, y: w.y, life: 0.6, size: w.w * 2, size1: w.w * 6 + 6, spr: 'glow', col: [1, 0.85, 0.5], a: 0.8, add: 1 }); }, d * 4);
+      }
+    }
+    for (let i = 0; i < 3; i++) fx.add({ x, y, life: 0.9 + i * 0.25, size: 10, size1: 160 + i * 50, spr: 'thinring', col: [1, 0.88, 0.6], a: 0.6, add: 0.7, sx: 0.4 });
+    if (n) { G.stats.lit += n; G.addVivid(0.004 * n); G.audio.play('light'); }
+    G.outcome(n ? 'town:ripple' : 'town:ripple0');
+    return n;
+  };
+
+  /* ================= growth from taps: bursts gather around the big bubble ================= */
+  const PR = (G.prog = { bursts: 0, orbs: 0, stage: 0, flying: [], rewards: [] });
+  const ORB = [[1, 0.6, 0.75], [1, 0.85, 0.5], [0.7, 1, 0.7], [0.6, 0.85, 1], [0.85, 0.65, 1]];
+  Wd.onBurst = function (x, y, r, src) {
+    const B = G.bub;
+    PR.bursts++;
+    G.addVivid(0.01);
+    // the spray of a bubble popped close by splashes onto the big bubble's film
+    if (B.state === 'ok' && U.dist(x, y, B.x, B.y) < B.r + 150) {
+      const a = Math.atan2(y - B.y, x - B.x);
+      G.bubbles.addDye(Math.cos(a) * 0.75, Math.sin(a) * 0.75);
+      G.bubbles.addVortex(Math.cos(a) * 0.7, Math.sin(a) * 0.7, U.rand(-1.3, 1.3), 0.4);
+      G.bubbles.impulse(B, a, 0.18);
+      G.outcome('burst:splashFilm');
+    }
+    // bursting inside a cloud makes it sparkle and giggle
+    for (const cl of G.sky.clouds) {
+      if (cl.kind !== 'bank' && cl.contains(x, y, 20)) { cl.sparkles = 2; if (cl.face) { cl.face.emo = 'laugh'; cl.face.emoT = 1.5; } G.outcome('burst:cloud'); break; }
+    }
+    if (y > 760 && Wd.fountainHit(x, y + 20)) { G.town.fountain.level = Math.min(7, (G.town.fountain.level || 1) + 1); G.outcome('burst:fountain'); }
+    // a little light flies to the big bubble and joins the circle around it
+    const slot = PR.orbs;
+    PR.orbs++;
+    PR.flying.push({ x, y, x0: x, y0: y, t: 0, slot });
+    G.audio.play('chime', { i: 2 + slot * 2, v: 0.6 });
+    if (PR.orbs >= 5) { PR.orbs = 0; setTimeout(() => Wd.stageUp(), 900); }
+    G.emit('burstGrow', { slot });
+  };
+  Wd.orbPos = function (i, n) {
+    const B = G.bub;
+    const a = G.t * 0.7 + i * (Math.PI * 2 / 5);
+    return { x: B.x + Math.cos(a) * (B.r + 34), y: B.y + Math.sin(a) * (B.r + 34) };
+  };
+  Wd.updateProg = function (dt) {
+    for (const g of PR.flying) {
+      g.t += dt;
+      const k = Math.min(1, g.t / 0.9);
+      const tp = Wd.orbPos(g.slot);
+      const e = k * k * (3 - 2 * k);
+      g.x = U.lerp(g.x0, tp.x, e) + Math.sin(k * Math.PI) * 40; g.y = U.lerp(g.y0, tp.y, e) - Math.sin(k * Math.PI) * 60;
+      if (Math.random() < 0.5) fx.add({ x: g.x, y: g.y, life: 0.5, size: 9, size1: 0, spr: 'spark', col: ORB[g.slot % 5], add: 1 });
+    }
+    U.removeIf(PR.flying, (g) => g.t >= 0.9);
+  };
+  Wd.drawProg = function () {
+    const R = G.R, B = G.bub;
+    if (B.state === 'pop') return;
+    const arrived = PR.orbs - PR.flying.filter((g) => g.slot < PR.orbs).length;
+    // the circle of collected lights (no numbers: just glowing beads around the bubble)
+    for (let i = 0; i < PR.orbs; i++) {
+      if (PR.flying.some((g) => g.slot === i)) continue;
+      const p = Wd.orbPos(i), c = ORB[i % 5], tw = 0.8 + 0.2 * Math.sin(G.t * 4 + i);
+      R.spr('glow', p.x, p.y, 84 * tw, 84 * tw, 0, c[0], c[1], c[2], 0.75, 1);
+      R.spr('star5', p.x, p.y, 38, 38, G.t + i, c[0], c[1], c[2], 1, 0.3);
+    }
+    if (PR.orbs > 0) for (let i = PR.orbs; i < 5; i++) { const p = Wd.orbPos(i); R.spr('thinring', p.x, p.y, 30, 30, 0, 1, 1, 1, 0.55, 0.5); R.spr('glow', p.x, p.y, 30, 30, 0, 1, 1, 1, 0.15, 1); }
+    for (const g of PR.flying) { const c = ORB[g.slot % 5]; R.spr('glow', g.x, g.y, 70, 70, 0, c[0], c[1], c[2], 0.85, 1); R.spr('star5', g.x, g.y, 34, 34, G.t * 3, c[0], c[1], c[2], 1, 0.3); }
+    void arrived;
+  };
+  Wd.stageUp = function () {
+    const B = G.bub, C = G.chars, S = G.sky, A = G.audio;
+    PR.stage++;
+    B.stage = PR.stage;
+    // the beads pour into the bubble: new colour, new swirl
+    for (let i = 0; i < 5; i++) { const p = Wd.orbPos(i); fx.add({ x: p.x, y: p.y, life: 0.7, size: 26, spr: 'glow', col: ORB[i], add: 1, home: { x: B.x, y: B.y } }); }
+    for (let i = 0; i < 3; i++) fx.add({ x: B.x, y: B.y, life: 1.2 + i * 0.3, size: B.r * 0.5, size1: B.r * (2.6 + i * 0.4), spr: 'thinring', col: ORB[(PR.stage + i) % 5], a: 0.7, add: 0.7 });
+    G.bubbles.addDye(U.rand(-0.3, 0.3), U.rand(-0.4, 0)); G.bubbles.addVortex(U.rand(-0.3, 0.3), -0.2, 1.4, 0.55);
+    G.bubbles.impulse(B, 0, 0.35);
+    A.play('rainbow');
+    C.riderEmo('amazed', 2.5, 5);
+    setTimeout(() => C.riderEmo('joy', 2, 4), 2500);
+    for (const r of C.residents) if (r.state === 'out') C.resReact(r, 'clap', 2.5, false);
+    G.addVivid(0.06);
+    // and something new appears in the world
+    const st = PR.stage;
+    const kind = ['rainbow', 'fish', 'ship', 'butterflies', 'fish', 'shower'][(st - 1) % 6];
+    if (kind === 'rainbow') S.addRainbow(G.W * U.rand(0.3, 0.7), 120);
+    else if (kind === 'fish') C.addFish();
+    else if (kind === 'ship') C.addShip();
+    else if (kind === 'butterflies') C.addButterflies(5);
+    else {
+      for (let i = 0; i < 12; i++) G.bubbles.addFree(B.x + U.rand(-B.r, B.r), B.y + U.rand(-B.r, B.r), U.rand(-60, 60), -U.rand(30, 80), U.rand(18, 28));
+      for (let i = 0; i < 3; i++) S.addStar(B.x + U.rand(-200, 200), U.rand(60, 260));
+    }
+    PR.rewards.push(kind);
+    G.outcome('stage:' + st); G.outcome('reward:' + kind);
+    G.emit('stageUp', { stage: st, kind });
+  };
+  Wd.soapStream = function (n) {
+    const f = G.town.fountain;
+    for (let i = 0; i < (n || 5); i++) setTimeout(() => G.bubbles.addFree(f.x + U.rand(-16, 16), f.y - 16, U.rand(-20, 20), -U.rand(28, 40), U.rand(20, 30)), i * 600);
+    G.chars.interest = { x: f.x, y: f.y - 60 };
+    return true;
+  };
+
   Wd.update = function (dt) {
     Wd.updateWind(dt);
     Wd.updateItems(dt);
@@ -993,6 +1155,7 @@
     Wd.updateRainClouds(dt);
     Wd.updateDirector(dt);
     Wd.updateRemnants(dt);
+    Wd.updateProg(dt);
     fx.update(dt);
   };
 })();

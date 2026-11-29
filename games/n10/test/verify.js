@@ -114,7 +114,8 @@ const check = (name, ok, detail) => { results.push({ name, ok: !!ok, detail }); 
   const sa = await G(() => ({ x: G.bub.x, y: G.bub.y, pref: G.world.pref, prefT: G.world.prefT, last: G.lastTap && G.lastTap.what }));
   const dirL = Math.hypot(sky[0] - sb.x, sky[1] - sb.y) || 1;
   const toward = ((sa.x - sb.x) * (sky[0] - sb.x) + (sa.y - sb.y) * (sky[1] - sb.y)) / dirL;
-  check('B2 tap empty sky: the ride bubble floats toward that spot (moved that way 3s later)', sa.last === 'sky' && toward > 30 && sa.prefT > 0, { tap: sky, before: sb, after: sa, movedToward: +toward.toFixed(1) });
+  const prefDot = (sa.pref.x * (sky[0] - sb.x) + sa.pref.y * (sky[1] - sb.y)) / (Math.hypot(sa.pref.x, sa.pref.y) * dirL || 1);
+  check('B2 tap empty sky: the ride bubble floats toward that spot (wind turned that way, bubble moved that way 3s later)', sa.last === 'sky' && toward > 15 && sa.prefT > 0 && prefDot > 0.9, { tap: sky, before: sb, after: sa, movedToward: +toward.toFixed(1), windTowardTap: +prefDot.toFixed(2) });
 
   // B3 ground: a flower grows and stays
   const fl0 = await G(() => G.town.flowers.length);
@@ -199,34 +200,108 @@ const check = (name, ok, detail) => { results.push({ name, ok: !!ok, detail }); 
   const tv = await G(() => ({ painted: G.town.houses.filter((h) => h.paint).length, garlands: G.town.garlands.length, balloons: G.chars.balloons.length, lamps: G.town.lamps.length, flowers: G.town.flowers.length, roofBirdsComing: G.chars.birds.length + G.chars.roofBirds.length, frees: G.bubbles.frees.length }));
   check('B7 tap each townsperson: seven different talents, results still there 3s later', new Set(talents).size >= 6 && tv.painted >= 1 && tv.garlands >= 1 && tv.balloons >= 1 && tv.lamps >= 1, { talents, lasting: tv });
 
-  // B8 a small floating bubble: it bursts — droplets fly and fall, a ring lingers and soap marks stay on the town
-  const fp = await G(() => { const f = G.bubbles.frees.filter((q) => !q.dead && q.y > 80 && q.y < 760).sort((a, b) => b.r - a.r)[0]; return f ? [f.x, f.y] : null; });
-  if (fp) {
-    const m0 = await G(() => G.town.marks.length);
-    await tap(fp[0], fp[1]);
+  // B8 small floating bubbles: EVERY tap bursts one right there — spray + spreading ring at once,
+  //    rainbow glitter still hanging 3s later, and a little rainbow puddle left below
+  const burstRes = [];
+  for (let i = 0; i < 4; i++) {
+    // setup only: make sure a bubble floats at a calm spot (the bursting itself is a real tap)
+    const p = await G((i) => {
+      const B = G.bub;
+      let x = B.x < G.W / 2 ? G.W * 0.8 : G.W * 0.2, y = 300 + i * 60;
+      const f = G.bubbles.addFree(x + i * 30, y, 0, 0, 24); f.vx = 0; f.vy = 0; f.life = 999; window.__fb = f; return [f.x, f.y];
+    }, i);
     await page.waitForTimeout(300);
-    const m1 = await G(() => ({ remnants: G.world.remnants.length, last: G.lastTap && G.lastTap.what, drops: G.fx.list.filter((p) => p.spr === 'drop').length }));
-    await page.waitForTimeout(4700);
-    const m2 = await G(() => G.town.marks.length);
-    check('B8 tap a small bubble: it bursts (ring + flying droplets at once), soap marks remain on the town afterwards', m1.last === 'free' && m1.remnants > 0 && m1.drops >= 6 && m2 > m0, { immediate: m1, marksBefore: m0, marksAfter: m2 });
-  } else check('B8 tap a small bubble', false, 'no free bubble available');
-
-  // B9 an old, thin ride bubble pops when tapped: hole, droplets, a lingering ring, and a new bubble inflates around the girl
-  await G(() => { G.bub.thick = 0.22; });
-  const pp = await G(() => [G.bub.x - G.bub.r * 0.5, G.bub.y - G.bub.r * 0.35]);
-  const pm0 = await G(() => ({ pops: G.bub.pops, marks: G.town.marks.length }));
-  await tap(pp[0], pp[1]);
-  await page.waitForTimeout(150);
-  const pm1 = await G(() => ({ state: G.bub.state, remnants: G.world.remnants.length, last: G.lastTap && G.lastTap.what }));
-  const popShot = await shot('b9_pop_0.15s');
+    const q = await G(() => [window.__fb.x + 6, window.__fb.y + 4]);   // a slightly sloppy finger
+    const before = await G(() => ({ bursts: G.stats.bursts || 0, puddles: G.stats.puddles || 0 }));
+    await tap(q[0], q[1]);
+    await page.waitForTimeout(120);
+    const now = await G(() => ({ last: G.lastTap && G.lastTap.what, dead: window.__fb.dead, bursts: G.stats.bursts || 0, remnants: G.world.remnants.length, rings: G.fx.list.filter((p) => p.spr === 'ring' || p.spr === 'thinring').length, drops: G.fx.list.filter((p) => p.spr === 'drop').length }));
+    burstRes.push({ before, now });
+    await page.waitForTimeout(700);
+  }
   await page.waitForTimeout(3000);
-  const pm2 = await G(() => ({ state: G.bub.state, pops: G.bub.pops, marks: G.town.marks.length, remnants: G.world.remnants.length, thick: +G.bub.thick.toFixed(2) }));
-  await shot('b9_pop_3s');
-  check('B9 tap a thin old bubble: it pops (droplets, lingering ring), marks remain, a new bubble is blown', pm1.last === 'bubblePop' && pm2.pops > pm0.pops && pm2.marks > pm0.marks && pm2.thick > 0.8, { before: pm0, at0_15s: pm1, after3s: pm2 });
+  const bAfter = await G(() => ({ glitter: G.fx.list.filter((p) => p.tw).length, remnants: G.world.remnants.length, puddles: G.stats.puddles || 0, puddlesOnTown: G.town.marks.filter((m) => m.puddle).length }));
+  check('B8 tap small bubbles: each tap bursts it at once (spray + ring), glitter & rings linger 3s later, rainbow puddles remain',
+    burstRes.every((r) => r.now.last === 'free' && r.now.dead && r.now.bursts === r.before.bursts + 1 && r.now.drops >= 8 && r.now.rings >= 1) && bAfter.glitter >= 10 && bAfter.remnants >= 1 && bAfter.puddles >= burstRes[0].before.puddles + 4,
+    { taps: burstRes.map((r) => r.now), after3s: bAfter });
+
+  // B9 the big bubble does not break when tapped (even when its film is thin): it only gets new colour
+  await G(() => { G.bub.thick = 0.31; });
+  const pp = await G(() => [G.bub.x - G.bub.r * 0.5, G.bub.y - G.bub.r * 0.35]);
+  const d0 = await G(() => G.bub.dyes);
+  await tap(pp[0], pp[1]);
+  await page.waitForTimeout(3000);
+  const pm = await G(() => ({ state: G.bub.state, dyes: G.bub.dyes, last: G.lastTap && G.lastTap.what }));
+  check('B9 tapping the big bubble never pops it: still whole 3s later, with a new colour poured in', pm.state === 'ok' && pm.dyes > d0 && pm.last === 'bubble', pm);
+  await G(() => { G.bub.thick = 1; });
 
   // B10 the answers really differ by target
   const kinds = await G(() => Object.keys(G.stats.outcomes).filter((k) => k.indexOf('tap:') === 0));
   check('B10 different targets gave different kinds of answers', kinds.length >= 8, kinds);
+
+
+  /* ---------- R2. tap-only growth: girl, fountain, town lights, bursts -> bubble stages & new friends ---------- */
+  // R2-1 the girl changes expression/gesture the moment she is tapped, a different act each time
+  const girl = [];
+  for (let i = 0; i < 6; i++) {
+    const p = await G(() => { const rp = G.chars.riderPos(); return [G.bub.x + 8, rp.feetY - rp.h * 0.45]; });
+    const e0 = await G(() => G.chars.rider.emo);
+    await tap(p[0], p[1]);
+    await page.waitForTimeout(90);
+    const e1 = await G(() => G.chars.rider.emo);
+    await page.waitForTimeout(700);
+    const e2 = await G(() => ({ emo: G.chars.rider.emo, spin: +(G.chars.rider.spin || 0).toFixed(2), last: G.lastTap && G.lastTap.what }));
+    girl.push({ before: e0, instant: e1, act: e2.emo, spin: e2.spin, last: e2.last });
+    await page.waitForTimeout(1300);
+  }
+  check('R2-1 tap the girl: instant surprise, then six different acts (spin, wave, jump, dress, throw, clap)', girl.every((g) => g.instant === 'surprise' && g.last === 'rider') && new Set(girl.map((g) => g.act)).size >= 6 && girl.some((g) => g.spin > 0), girl);
+
+  // R2-2 the fountain: each tap splashes high at once and the plaza keeps what it gained
+  const fz = [];
+  for (let i = 0; i < 3; i++) {
+    const p = await G(() => [G.town.fountain.x, G.town.fountain.baseY - 12]);
+    const b0 = await G(() => ({ level: G.town.fountain.level || 1, lamps: G.town.lamps.length, drops: G.fx.list.filter((p) => p.spr === 'drop' && p.vy < -150).length }));
+    await tap(p[0], p[1]);
+    await page.waitForTimeout(150);
+    const b1 = await G(() => ({ last: G.lastTap && G.lastTap.what, highDrops: G.fx.list.filter((p) => p.spr === 'drop' && p.vy < -100).length }));
+    await page.waitForTimeout(2850);
+    const b2 = await G(() => ({ level: G.town.fountain.level, lamps: G.town.lamps.length, glow: !!G.town.fountain.glow, colour: G.town.fountain.colorI || 0 }));
+    fz.push({ b0, b1, b2 });
+  }
+  check('R2-2 tap the fountain: instant high splash; level, lamps and coloured water stay (3s later)', fz.every((f) => f.b1.last === 'fountain' && f.b1.highDrops >= 10 && f.b2.level > f.b0.level) && fz[1].b2.lamps >= fz[0].b0.lamps + 4 && fz[2].b2.glow, fz);
+
+  // R2-3 the town: tapping the ground between houses lights a ripple of windows that stay lit
+  const tp = await G(() => { let best = null; for (let i = 0; i < 3000; i++) { const x = 100 + Math.random() * (G.W - 200), y = 800 + Math.random() * 170; if (G.town.houseAt(x, y) || G.town.treeAt(x, y, 10) || G.chars.residentNear(x, y, 40) || G.world.fountainHit(x, y) || G.chars.creatureAt(x, y) || G.bubbles.freeAt(x, y, 40) || Math.hypot(x - G.bub.x, y - G.bub.y) < G.bub.r + 10) continue; const n = G.town.windows.filter((w) => !w.player && Math.hypot(w.x - x, w.y - y) < 150).length; if (!best || n > best[2]) best = [x, y, n]; } return best && best[2] >= 2 ? best : null; });
+  if (tp) {
+    const w0 = await G(() => G.town.windows.filter((w) => w.player).length);
+    await tap(tp[0], tp[1]);
+    await page.waitForTimeout(3000);
+    const w1 = await G(() => ({ lit: G.town.windows.filter((w) => w.player).length, last: G.lastTap && G.lastTap.what }));
+    check('R2-3 tap the town ground: nearby windows light up in a ripple and stay lit', w1.last === 'ground' && w1.lit >= w0 + 2, { before: w0, after: w1, candidates: tp[2] });
+  } else check('R2-3 tap the town ground', false, 'no spot found');
+
+  // R2-4 bursting adds up: each burst adds a glowing bead around the big bubble; five beads change its colour & swirl and bring something new
+  const growth = [];
+  for (let st = 0; st < 4; st++) {
+    const g0 = await G(() => ({ stage: G.prog.stage, orbs: G.prog.orbs, tint: G.bub.tint ? G.bub.tint.map((v) => +v.toFixed(2)) : null }));
+    const beads = [];
+    for (let k = 0; k < 5; k++) {
+      const p = await G((k) => { const B = G.bub; let x = B.x + (k % 2 ? 1 : -1) * (B.r + 100); if (x > G.W - 60 || x < 60) x = B.x - (k % 2 ? 1 : -1) * (B.r + 100); x = Math.max(60, Math.min(G.W - 60, x)); const f = G.bubbles.addFree(x, Math.max(120, B.y - 60 + k * 25), 0, 0, 24); f.vx = 0; f.vy = 0; f.life = 999; window.__fb = f; return [f.x, f.y]; }, k);
+      await page.waitForTimeout(200);
+      const q = await G(() => [window.__fb.x, window.__fb.y]);
+      await tap(q[0], q[1]);
+      await page.waitForTimeout(450);
+      beads.push(await G(() => G.prog.orbs));
+    }
+    await page.waitForTimeout(3000);
+    const g1 = await G(() => ({ stage: G.prog.stage, tint: G.bub.tint.map((v) => +v.toFixed(2)), rewards: G.prog.rewards.slice(), fish: G.chars.fish.length, ships: G.chars.ships.length, butterflies: G.chars.butterflies.length, rainbows: G.sky.rainbows.length }));
+    growth.push({ beads, g0, g1 });
+  }
+  const last = growth[growth.length - 1].g1;
+  check('R2-4 five bursts -> the big bubble changes colour stage; rewards appear and stay: rainbow, fish, balloon ship, butterflies',
+    growth.every((g) => g.g1.stage === g.g0.stage + 1 && g.beads.every((b, k) => b === (g.g0.orbs + k + 1) % 5)) && last.fish >= 1 && last.ships >= 1 && last.butterflies >= 3 && JSON.stringify(growth[0].g1.tint) !== JSON.stringify(growth[1].g1.tint),
+    growth.map((g) => ({ beadsBefore: g.g0.orbs, beadsAfterEachBurst: g.beads, stage: g.g1.stage, tint: g.g1.tint, rewards: g.g1.rewards.join(','), fish: g.g1.fish, ships: g.g1.ships, butterflies: g.g1.butterflies })));
+  await shot('r2_after_growth');
 
   /* ---------- C. drag: wind ---------- */
   const c0 = await G(() => ({ bx: G.bub.x, by: G.bub.y, wx: G.wind.x, smear: G.sky.clouds.reduce((s, c) => s + c.puffs.reduce((t, p) => t + Math.abs(p.dx) + Math.abs(p.dy), 0), 0) }));
@@ -292,6 +367,8 @@ const check = (name, ok, detail) => { results.push({ name, ok: !!ok, detail }); 
   } else check('D1 carry & release a friend bubble', false, 'no companion was created');
 
   /* ---------- E. 35 s idle keeps changing ---------- */
+  const growKey = () => G(() => JSON.stringify({ stage: G.prog.stage, bursts: G.prog.bursts, fish: G.chars.fish.length, ships: G.chars.ships.length, bf: G.chars.butterflies.length, dress: G.chars.rider.dressI || 0, painted: G.town.houses.filter((h) => h.paint).length, garlands: G.town.garlands.length, fountain: G.town.fountain.taps || 0, dyes: G.bub.dyes, talents: G.chars.residents.map((r) => r.tal || 0).join('') }));
+  const grow0 = await growKey();
   const idle0 = await G(() => ({ t: G.t, idle: G.idleT, bx: G.bub.x, by: G.bub.y }));
   const wall0 = Date.now();
   const frames = [];
@@ -305,6 +382,8 @@ const check = (name, ok, detail) => { results.push({ name, ok: !!ok, detail }); 
   check('E2 35s (wall clock) without input: simulation kept running, bubble drifted', idle1.wallSeconds >= 35 && idle1.t > idle0.t + 5 && idle1.idle - idle0.idle > 5 && Math.hypot(idle1.bx - idle0.bx, idle1.by - idle0.by) > 5, { idle0, idle1 });
   const total = await diff(frames[0], frames[frames.length - 1]);
   check('E3 35s without input: start vs end differ clearly', total.changedPct > 3, total);
+  const grow1 = await growKey();
+  check('E4 ...but nothing that taps grow happened by itself (stages, creatures, dress, paint, flags, fountain, poured colours, talents unchanged)', grow0 === grow1, { before: JSON.parse(grow0), after: JSON.parse(grow1) });
 
   /* ---------- F. still operable, no errors ---------- */
   const s3 = await G(() => { for (let i = 0; i < 200; i++) { const x = 100 + Math.random() * (G.W - 200), y = 40 + Math.random() * 150; if (!G.sky.clouds.some((c) => c.contains(x, y, 30)) && Math.hypot(x - G.bub.x, y - G.bub.y) > G.bub.r + 60 && !G.bubbles.freeAt(x, y, 40)) return [x, y]; } return [60, 40]; });

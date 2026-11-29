@@ -142,6 +142,8 @@ uniform vec4 uW; uniform vec2 uW4;
 uniform float uTime, uThick, uIrid, uAlpha, uSeed, uPhase;
 uniform vec4 uV0, uV1, uV2;
 uniform vec4 uD0, uD1, uD2;
+uniform vec4 uTint;
+uniform float uStage;
 uniform vec3 uPop;
 uniform vec4 uWater;
 uniform vec4 uGlow;
@@ -195,7 +197,8 @@ void main(){
   p = swirl(p, uV0); p = swirl(p, uV1); p = swirl(p, uV2);
   vec2 vc = vec2(0.16, -0.04);
   vec2 dv = p - vc;
-  p = vc + rot((1.7 + 0.6*sin(t*0.045 + uSeed*3.0))*exp(-dot(dv,dv)*1.5))*dv;
+  p = vc + rot((1.7 + 0.6*sin(t*0.045 + uSeed*3.0) + min(uStage, 6.0)*0.12)*exp(-dot(dv,dv)*1.5))*dv;
+  if (uStage > 0.0) { vec2 dv2 = p + vec2(0.25, 0.2); p = -vec2(0.25, 0.2) + rot(-min(uStage, 6.0)*0.14*exp(-dot(dv2,dv2)*2.5))*dv2; }
   vec2 e0 = p - uD0.xy, e1 = p - uD1.xy, e2 = p - uD2.xy;
   float dye = uD0.w*exp(-dot(e0,e0)/(uD0.z*uD0.z + 0.001)) + uD1.w*exp(-dot(e1,e1)/(uD1.z*uD1.z + 0.001)) + uD2.w*exp(-dot(e2,e2)/(uD2.z*uD2.z + 0.001));
   vec2 o1 = vec2(t*0.011, -t*0.008) + uSeed;
@@ -204,7 +207,7 @@ void main(){
   vec2 o2 = vec2(-t*0.007, t*0.010);
   vec2 w2 = vec2(texture2D(uNoise, pw*0.22 + o2 + 0.21).g, texture2D(uNoise, pw*0.22 + o2 + 0.71).r) - 0.5;
   pw += w2*1.15;
-  float f = texture2D(uNoise, pw*0.19 + vec2(0.31,0.17)*uSeed).r;
+  float f = texture2D(uNoise, pw*(0.19 + min(uStage, 6.0)*0.005) + vec2(0.31,0.17)*uSeed).r;
   float f2 = texture2D(uNoise, pw*0.62 + 0.5).b;
   float m = smoothstep(0.28, 0.72, texture2D(uNoise, pw*0.11 + vec2(0.7,0.1) + uSeed*0.1).g);
   float drain = mix(0.50, 1.45, clamp(q.y*0.5 + 0.5, 0.0, 1.0));
@@ -214,6 +217,7 @@ void main(){
   float cosT = sqrt(1.0 - r2/(1.33*1.33));
   vec3 film = thinFilm(dnm*cosT);
   film = clamp(mix(vec3(dot(film, vec3(0.333))), film, 1.6), 0.0, 1.7);
+  film = mix(film, film*uTint.rgb*1.4, uTint.a*0.3);
   float F = 0.03 + 0.97*pow(1.0 - z, 3.0);
   vec3 n = vec3(q.x, -q.y, z);
   vec3 rd = vec3(2.0*z*n.x, 2.0*z*n.y, 2.0*z*z - 1.0);
@@ -249,6 +253,7 @@ void main(){
     col += vec3(1.0)*men*0.30; alpha += men*0.15;
   }
   col += film * min(dye, 1.2) * 0.16 * uAlpha;
+  col += uTint.rgb * uTint.a * (0.025 + 0.12*F) * (0.5 + 0.5*m);
   if (uGlow.a > 0.0) col += uGlow.rgb * uGlow.a * (1.0 - r2*0.85) * 0.9;
   if (uPop.z > 0.0) {
     float hd = length(q - uPop.xy);
@@ -942,6 +947,9 @@ void main(){
     gl.uniform4fv(P.u('uV0'), v ? v[0] : ZERO4);
     gl.uniform4fv(P.u('uV1'), v ? v[1] : ZERO4);
     gl.uniform4fv(P.u('uV2'), v ? v[2] : ZERO4);
+    const tn = b.tint || ZERO4;
+    gl.uniform4f(P.u('uTint'), tn[0], tn[1], tn[2], tn[3]);
+    gl.uniform1f(P.u('uStage'), b.stage || 0);
     const dy = b.dye;
     gl.uniform4fv(P.u('uD0'), dy ? dy[0] : ZERO4);
     gl.uniform4fv(P.u('uD1'), dy ? dy[1] : ZERO4);

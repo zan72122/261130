@@ -510,9 +510,13 @@
     G.addVivid(0.004);
   };
   // soapy ring left where a burst bubble's droplets landed
-  T.addMark = function (x, y, k) {
+  T.addMark = function (x, y, k, puddle) {
     const s = T.scaleAt(y);
-    T.marks.push({ x, y, r: (5 + s * 9) * (k || 1), age: 0, seed: Math.random() * 6 });
+    // a light that lands on a roof switches on that house's windows
+    const h = T.houseAt(x, y);
+    if (puddle && h) { T.lightHouse(h, 2); G.outcome('mark:roofLight'); }
+    T.marks.push({ x, y, r: (6 + s * 10) * (k || 1), age: 0, seed: Math.random() * 6, puddle: !!puddle });
+    if (puddle) G.stats.puddles = (G.stats.puddles || 0) + 1;
     if (T.marks.length > 80) T.marks.shift();
     G.outcome('mark');
   };
@@ -567,11 +571,30 @@
     }
     // soap rings left by burst bubbles (they stay a long time, very slowly fading)
     for (const m of T.marks) {
-      const a = Math.min(1, m.age * 3) * (0.75 - 0.45 * Math.min(1, m.age / 240));
-      const hue = t * 0.5 + m.seed;
-      R.spr('ring', m.x, m.y, m.r * 2, m.r * 0.8, 0, 1, 1, 1, a);
-      R.spr('ring', m.x, m.y, m.r * 1.6, m.r * 0.62, 0, 0.8 + 0.2 * Math.sin(hue), 0.8 + 0.2 * Math.sin(hue + 2), 0.85 + 0.15 * Math.sin(hue + 4), a * 0.7, 0.6);
-      R.spr('glow', m.x - m.r * 0.3, m.y - m.r * 0.1, m.r * 0.8, m.r * 0.4, 0, 1, 1, 1, a * 0.35, 1);
+      const a = Math.min(1, m.age * 3) * (0.85 - 0.5 * Math.min(1, m.age / 300));
+      const hue = t * 0.6 + m.seed;
+      if (m.puddle) {
+        // a little rainbow puddle of soap water: spreads out, shimmers
+        const sp = Math.min(1, m.age * 1.5), rr = m.r * (0.4 + 0.6 * sp);
+        R.spr('puddle', m.x, m.y, rr * 2.6, rr * 2.6, 0, 0.8 + 0.2 * Math.sin(hue), 0.8 + 0.2 * Math.sin(hue + 2.1), 0.85 + 0.15 * Math.sin(hue + 4.2), a * 0.95);
+        R.spr('thinring', m.x, m.y, rr * 2.3, rr * 0.95, 0, 0.8 + 0.2 * Math.sin(hue + 1), 0.8 + 0.2 * Math.sin(hue + 3), 0.9, a * 0.8, 0.5);
+        R.spr('glow', m.x, m.y, rr * 3, rr * 1.2, 0, 0.8 + 0.2 * Math.sin(hue + 2), 0.75, 0.9 + 0.1 * Math.sin(hue), a * 0.25, 1);
+        if (Math.sin(t * 2.3 + m.seed * 5) > 0.7) R.spr('spark', m.x + Math.sin(t + m.seed) * rr * 0.6, m.y - rr * 0.1, rr * 0.9, rr * 0.9, 0, 1, 1, 1, a, 1);
+      } else {
+        R.spr('ring', m.x, m.y, m.r * 2, m.r * 0.8, 0, 1, 1, 1, a);
+        R.spr('ring', m.x, m.y, m.r * 1.6, m.r * 0.62, 0, 0.8 + 0.2 * Math.sin(hue), 0.8 + 0.2 * Math.sin(hue + 2), 0.85 + 0.15 * Math.sin(hue + 4), a * 0.7, 0.6);
+        R.spr('glow', m.x - m.r * 0.3, m.y - m.r * 0.1, m.r * 0.8, m.r * 0.4, 0, 1, 1, 1, a * 0.35, 1);
+      }
+    }
+    // the fountain's water column: taller, coloured and glowing as the plaza grows
+    {
+      const f = T.fountain, lv = f.level || 1;
+      const FC = [[1, 1, 1], [1, 0.75, 0.85], [0.7, 0.9, 1], [1, 0.95, 0.6], [0.75, 1, 0.8], [0.9, 0.75, 1]];
+      const c = f.colorI ? FC[f.colorI % FC.length] : [0.92, 0.96, 1];
+      const hgt = 14 + lv * 14 + Math.sin(t * 6) * 2;
+      R.sb.line(f.x, f.y - 2, f.x, f.y - 2 - hgt, 6 + lv * 0.8, R.atlas.streak, c[0], c[1], c[2], 0.75, 0.3);
+      R.spr('soft', f.x, f.y - 2 - hgt, 14 + lv * 3, 10 + lv * 2, 0, c[0], c[1], c[2], 0.55, 0.5);
+      if (f.glow) R.spr('glow', f.x, f.baseY - 4, 120, 50, 0, c[0], c[1], c[2], 0.35 + 0.1 * Math.sin(t * 2), 1);
     }
     // puddles (beneath everything)
     for (const p of T.puddles) {
