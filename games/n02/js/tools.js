@@ -19,11 +19,16 @@
   T.layout = function (w, h) {
     W = w; H = h; U = G.view.unit;
     const P = T.props;
-    P.cherry = { x: 78 * U, y: h - 62 * U, r: 46 * U, k: 'cherry' };
-    P.cream = { x: 178 * U, y: h - 54 * U, r: 42 * U, k: 'cream' };
-    P.spoon = { x: w - 70 * U, y: h - 76 * U, r: 48 * U, k: 'spoon' };
-    P.pitcher = { x: w - 172 * U, y: h - 58 * U, r: 44 * U, k: 'pitcher' };
-    P.mold = { x: w - 300 * U, y: h - 40 * U, r: 50 * U, k: 'mold' };
+    const place = (k, x, y, r) => {
+      const old = P[k] || {};
+      P[k] = Object.assign(old, { x, y, r, k });
+      if (old.appear === undefined) old.appear = T.unlocked[k] ? 1 : 0;
+    };
+    place('cherry', 78 * U, h - 62 * U, 46 * U);
+    place('cream', 178 * U, h - 54 * U, 42 * U);
+    place('spoon', w - 70 * U, h - 76 * U, 48 * U);
+    place('pitcher', w - 172 * U, h - 58 * U, 44 * U);
+    place('mold', w - 300 * U, h - 36 * U, 58 * U);
     // small pudding slots along the bottom edge
     T.slots = [];
     const x0 = 272 * U, x1 = w - 390 * U;
@@ -37,6 +42,7 @@
       T.backSlots.push({ x: s[0], y: s[1] });
     });
     T.small.forEach((sp, i) => { const s = T.slots[Math.min(i, T.slots.length - 1)]; sp.tx = s.x; sp.ty = s.y; });
+    T.shelf.forEach((sp, i) => { const s = T.backSlots[Math.min(i, T.backSlots.length - 1)]; sp.tx = s.x; sp.ty = s.y; });
   };
   T.init = function (w, h) {
     T.layout(w, h);
@@ -71,7 +77,7 @@
   }
   function hitMold(x, y) {
     const p = T.props.mold;
-    return Math.hypot(x - p.x, y - (p.y - 16 * U)) < 52 * U;
+    return Math.hypot(x - p.x, y - (p.y - 20 * U)) < 60 * U;
   }
   function hitStuckSpoon(x, y) {
     for (const s of G.Items.spoons) if (s.sx !== undefined && Math.hypot(x - s.sx, y - s.sy) < 22 * U) return s;
@@ -81,6 +87,7 @@
     const w = [0, 0, 0];
     for (const c of G.Items.cherries) {
       if (c.mode !== 'pud' && c.mode !== 'cream' && c.mode !== 'plate') continue;
+      if (c.mode === 'pud' && G.surfScreen(c.u, c.v, 0, [0, 0, 0, 0])[3] < 0.1) continue;
       G.Items.cherryWorld(c, w);
       const p = G.project(w[0], w[1], w[2], pr);
       if (Math.hypot(x - p[0], y - p[1]) < 16 * U) return c;
@@ -422,7 +429,7 @@
     if (mv < 0.5) return;
     const want = Math.min(0.5, mv / U * 0.03);
     const r = G.pud.scoop(pk.u, pk.v, want);
-    const gotN = Math.min(1 - d.load, r.amt * 0.4);
+    const gotN = Math.min(1 - d.load, r.amt * 0.25);
     if (gotN > 0.0005) {
       const w = gotN / Math.max(0.001, d.load + gotN);
       d.stain = M.lerp(d.stain, r.stain, w);
@@ -946,7 +953,7 @@
   };
   function drawMold(ctx, t) {
     const p = T.props.mold, m = T.mold;
-    const s = U * 1.05;
+    const s = U * 1.3;
     const sh = T.SHAPES[m.shape];
     ctx.save();
     ctx.translate(p.x, p.y);
@@ -1064,7 +1071,7 @@
     for (const d of G.pointersDrag ? G.pointersDrag() : []) {
       const a = 0.45 + 0.35 * Math.sin(t * 7);
       const ring = (x, y, r) => { ctx.strokeStyle = `rgba(255,244,190,${a})`; ctx.lineWidth = 4 * U; ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.stroke(); };
-      if (d.k === 'spoon' && d.load > 0.3) ring(T.props.mold.x, T.props.mold.y - 18 * U, 54 * U);
+      if (d.k === 'spoon' && d.load > 0.3) ring(T.props.mold.x, T.props.mold.y - 22 * U, 64 * U);
       if (d.k === 'cherry' || d.k === 'cream' || d.k === 'pitcher' || (d.k === 'spoon' && d.load > 0.3)) {
         const want = d.k === 'pitcher' ? 'caramel' : d.k === 'spoon' ? 'scoop' : d.k;
         for (const c of G.Chars.list) if (c.wish && c.wish.type === want && c.vis > 0.5) ring(c.sx, c.sy - 22 * U * c.k, 30 * U * c.k);
