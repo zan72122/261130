@@ -45,7 +45,7 @@
       else if (p.k === 'rain') {
         p.y += p.vy * dt; p.x += (N8.weather ? N8.weather.wind * 140 : 0) * dt;
         if (p.y >= p.gy) {
-          if (N8.isWater(p.x, p.gy)) { N8.drop(p.x, p.gy, 5 * pscale(p.gy), 0.13, 0.06); if (Math.random() < 0.05) N8.playAt(p.x, p.gy, 0.08, 'rain'); }
+          if (N8.isWater(p.x, p.gy)) { if (Math.random() < 0.7) N8.drop(p.x, p.gy, 6.5 * pscale(p.gy), 0.12, 0.05); if (Math.random() < 0.05) N8.playAt(p.x, p.gy, 0.08, 'rain'); }
           else { N8.addWet(p.x, p.gy, 6, 0.25); if (Math.random() < 0.3) parts.push({ k: 'crown', x: p.x, y: p.gy, s: pscale(p.gy) * 0.35, life: 0.25, max: 0.25 }); }
           parts.splice(i, 1); continue;
         }
@@ -53,6 +53,7 @@
       if (p.life <= 0) parts.splice(i, 1);
     }
     for (let i = decals.length - 1; i >= 0; i--) { const d = decals[i]; d.life -= dt; if (d.life <= 0) decals.splice(i, 1); }
+    if (decals.length > 360) decals.splice(0, decals.length - 360);
   }
   N8.updateParts = updateParts;
   N8.drawDecals = function (ctx) {
@@ -222,7 +223,7 @@
       }
       return 'none';
     }
-    pick() { if (this.state === 'air') return false; this.state = 'held'; this.ride = null; this.setEmo('surprised', 0.7); this.after = { t: 0.8, f: () => this.setEmo('happy', 5) }; A.croak(this.voice + 7, 'surprised', panOf(this.x)); return true; }
+    pick() { if (this.ride) { this.ride.rider = null; } this.jump = null; this.z = 0; this.state = 'held'; this.ride = null; this.setEmo('surprised', 0.7); this.after = { t: 0.8, f: () => this.setEmo('happy', 5) }; A.croak(this.voice + 7, 'surprised', panOf(this.x)); return true; }
     drop(x, y) {
       this.x = x; this.y = Math.max(345, y); this.state = 'air';
       const h = 60;
@@ -302,6 +303,8 @@
             this.actT = rand(4, 9);
             const r = Math.random();
             if (N8.weather && N8.weather.rain > 0.55 && Math.random() < 0.5 && !N8.umbShelterFull()) { this.goShelter(); break; }
+            const home = N8.puddleAt(this.x, this.y + 14) || N8.nearestPuddle(this.x, this.y, 300);
+            if (home && home.area < 2600 && N8.bigPuddles(9000).length) { this.setEmo('sad', 2.6); this.gest('droop', 2.6); A.croak(this.voice - 3, 'sad', panOf(this.x)); this.after = { t: 2.6, f: () => { if (this.state === 'sit') { this.setEmo('happy', 1.5); this.hopToWater(N8.bigPuddles(9000).sort((a, b) => b.area - a.area)[0]); } } }; N8.discover('frog:puddleDried', true); break; }
             if (r < 0.28) { this.singT = 0.5; this.setEmo('sing', 0.8); const pud = N8.nearestPuddle(this.x, this.y); A.croak(pud ? N8.SCALE[pud.note] - 12 + 12 : this.voice, 'happy', panOf(this.x)); }
             else if (r < 0.45) this.hopToWater();
             else if (r < 0.55) { this.gest('up', 1); this.squash = -0.4; }
@@ -317,8 +320,13 @@
           this.reactT = 1.4;
           if (this.state === 'sleep') { if (e > 0.045) { this.state = 'sit'; this.idleT = 0; this.setEmo('surprised', 1); this.squash = -0.6; A.croak(this.voice + 7, 'surprised', panOf(this.x)); } }
           else if (e > 0.07 && this.state === 'sit') { this.setEmo('surprised', 0.8); this.squash = -0.6; this.idleT = 0; }
-          else { this.setEmo(Math.random() < 0.5 ? 'happy' : 'sing', 1.2); this.headBob = 1; this.idleT = 0;
-            if (Math.random() < 0.35) { this.singT = 0.4; const p = N8.nearestPuddle(this.x, this.y); A.croak(p ? N8.SCALE[p.note] + 7 - 12 : this.voice, 'happy', panOf(this.x)); } }
+          else {
+            this.setEmo(Math.random() < 0.5 ? 'happy' : 'sing', 1.2); this.headBob = 1; this.idleT = 0;
+            const budget = (N8.leapLog || []).filter((t) => N8.time - t < 3).length < 3;
+            if (budget && this.state === 'sit' && Math.random() < 0.65) { (N8.leapLog = N8.leapLog || []).push(N8.time); this.jumpTo(this.x + this.dir * 6, this.y, 26 + e * 300, 0.42); N8.discover('frog:rippleHop', true); }
+            else if (budget && this.state === 'swim' && e > 0.03 && Math.random() < 0.5) { (N8.leapLog = N8.leapLog || []).push(N8.time); this.setEmo('joy', 1.5); this.jumpTo(this.x + this.dir * rand(20, 50), this.y + rand(-6, 6), 85 + e * 400, 0.75); N8.discover('frog:rippleLeap', true); }
+            if (Math.random() < 0.4) { this.singT = 0.4; const p = N8.nearestPuddle(this.x, this.y); A.croak(p ? N8.SCALE[p.note] + 7 - 12 : this.voice, 'happy', panOf(this.x)); }
+          }
         }
       }
       this.headBob *= Math.pow(0.05, dt);
@@ -562,7 +570,7 @@
     drop(x, y) {
       this.x = x; this.y = Math.max(330, y); this.z = 20; this.state = 'fall';
       // onto a frog -> hat
-      for (const a of actors) if (a.type === 'frog' && a.state !== 'swim' && Math.hypot(a.x - x, (a.y - a.z - 50 * a.s) - y) < 50 * a.s) {
+      for (const a of actors) if (a.type === 'frog' && a.state !== 'held' && (a.hit(x, y) || a.hit(x, y + 20))) {
         this.alive = false; a.hat = this.col === '#c99f45' ? 2 : 1; a.setEmo('love', 3); a.gest('hatHold', 1.2); A.croak(a.voice + 5, 'happy', panOf(a.x)); N8.icon('heart', a.x, a.y - 80 * a.s); N8.discover('leaf:hat'); return;
       }
     }
@@ -682,7 +690,7 @@
       const sp = this.speed * (1 + rain * 1.5) * this.s;
       this.x += this.dir * sp * dt;
       this.y = this.side === 'L' ? GEO.leftCurbY(this.x) - 2 : GEO.rightCurbY(this.x) - 3;
-      if (Math.hypot(this.x - this.lastTrail[0], this.y - this.lastTrail[1]) > 4) { decals.push({ k: 'trail', x: this.lastTrail[0], y: this.lastTrail[1], x2: this.x - this.dir * 14 * this.s, y2: this.y, life: 70, max: 70 }); this.lastTrail = [this.x - this.dir * 14 * this.s, this.y]; }
+      if (Math.hypot(this.x - this.lastTrail[0], this.y - this.lastTrail[1]) > 10) { decals.push({ k: 'trail', x: this.lastTrail[0], y: this.lastTrail[1], x2: this.x - this.dir * 14 * this.s, y2: this.y, life: 60, max: 60 }); this.lastTrail = [this.x - this.dir * 14 * this.s, this.y]; }
       if (rain > 0.3) this.emo = 'happy';
       if (this.x < 40 || this.x > 1400) this.alive = false;
       // splashed by drops / ripple energy near the kerb
