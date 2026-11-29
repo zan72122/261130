@@ -83,6 +83,12 @@
     }
     N8.setGrade(lerp(1, 0.86, W.rain) * lerp(1, 1.07, W.warm), lerp(1, 0.89, W.rain) * lerp(1, 1.02, W.warm), lerp(1, 0.93, W.rain) * lerp(1, 0.9, W.warm));
     A.setBeds(W.rain, W.wind);
+    // a breeze sweeping across the puddles: a moving band of tiny ruffles
+    if (W.breeze) {
+      const B = W.breeze; B.x += 380 * dt;
+      for (let i = 0; i < 6; i++) { const x = B.x + rand(-30, 30), y = rand(380, 1040); if (N8.isWater(x, y)) N8.drop(x, y, 4 * pscale(y), 0.09, 0.02); }
+      if (B.x > 1500) W.breeze = null;
+    }
     // rain streaks
     W.rainAcc = (W.rainAcc || 0) + dt * W.rain * 110;
     while (W.rainAcc > 1) { W.rainAcc -= 1; const gx = rand(30, 1410), gy = rand(330, 1050); N8.rainDrop(gx, gy); }
@@ -120,22 +126,29 @@
     const now = N8.time;
     const player = src === 'tap' || src === 'drag';
     const rt = performance.now() / 1000; // real time, so player notes never get swallowed on slow frames
-    if (lastPud[p.id] && rt - lastPud[p.id] < (player ? 0.07 : 0.15)) return null;
-    lastPud[p.id] = rt;
-    const tb = N8.timbreAt(x, y, p);
-    const m = N8.SCALE[p.note];
-    A.water(m, vel, { timbre: tb, pan: panOf(x), prio: player });
+    const key = p.id + ':' + (player ? 'p' : 'w');
+    if (lastPud[key] && rt - lastPud[key] < (player ? 0.07 : 0.15)) return null;
+    lastPud[key] = rt;
+    const Z = N8.zoneAt(x, y);
+    const m = N8.zoneNote(Z, x, p);
+    const k = N8.cellOf(x, y), mud = k >= 0 ? N8.DEPTH.mud[k] : 0;
+    let tb = Z.inst, mod = 'plain';
+    if (mud > 0.28) { tb = 'mud'; mod = 'mud'; }
+    else if (N8.floaterAt(x, y, 70)) mod = 'leaf';
+    else if (p.size > 0.78) mod = 'lake';
+    A.water(m, vel, { timbre: tb, pan: panOf(x), prio: player, harm: Z.harm || 0 });
+    if (mod === 'leaf') A.water(m + 12, vel * 0.4, { timbre: 'wood', pan: panOf(x) });
+    if (player && (W.rainbow > 0.5 || W.sun > 0.6)) A.water(Math.min(96, m + 12), vel * 0.25, { timbre: 'glass', pan: panOf(x), delay: 0.05 });
     if (player) {
       p.played = (p.played || 0) + 1;
       stats.notes++; N8.lastNoteT = now;
-      N8.melody.push({ m, t: now }); if (N8.melody.length > 16) N8.melody.shift();
+      N8.melody.push({ m, t: now, z: Z.id, x, y }); if (N8.melody.length > 16) N8.melody.shift();
       if (src === 'tap') umb.fillNext();
       N8.addPaint(x, y, 60 + p.size * 80, 0.16);
-      const col = RAINBOW[p.note % 7];
-      N8.icon('note', x + rand(-10, 10), y - 18, { s: 0.7 + pscale(y) * 0.6, col, kind: p.note % 2 === 0, life: 1.4 });
-      N8.discover('play:' + sizeClass(p.size) + ':' + tb + ':' + wxKey(), true);
+      N8.icon('note', x + rand(-10, 10), y - 18, { s: 0.7 + pscale(y) * 0.6, col: Z.col, kind: m % 2 === 0, life: 1.4 });
+      N8.discover('play:' + Z.id + ':' + sizeClass(p.size) + ':' + mod + ':' + wxKey(), true);
     }
-    return { p, m, tb };
+    return { p, m, tb, Z, mod };
   };
 
   // ======================= discoveries & accumulation =======================
@@ -165,6 +178,7 @@
     }
     return out.filter((p) => p[1] > 300 && p[1] < 1045 && p[0] > 40 && p[0] < 1400 && !N8.isWater(p[0], p[1]));
   }
+  N8.bloomNear = (x, y) => bloomFlowerNear(x, y);
   function bloomFlowerNear(x, y, forced) {
     if (flowers.length > 90) return;
     const sp = flowerSpots(); if (!sp.length) return;
@@ -222,10 +236,24 @@
     treeDrip: { w: 1.5, cd: 20, ok: () => true, run: () => { const t = pick(GEO.trees); for (let i = 0; i < 6; i++) N8.later((i * 250) / 1000, () => N8.spawnDrop(t.x + rand(-t.r, t.r) * 0.6, t.base + rand(10, 60), rand(-10, 10), rand(20, 60), 0, 2.2, { z: t.base - t.y })); dropLeafFromTree(t); } },
     leapfrog: { w: 2, cd: 45, ok: () => frogs().filter((f) => f.state === 'sit' || f.state === 'swim').length >= 2, run: () => leapfrog() },
     quarrel: { w: 1.5, cd: 70, ok: () => frogs().filter((f) => f.state === 'sit').length >= 2, run: () => quarrel() },
+    butterfly: { w: 2, cd: 28, ok: () => actors.filter((a) => a.type === 'butterfly').length < 3, run: () => { addActor(new N8.Butterfly()); } },
+    strider: { w: 2, cd: 40, ok: () => !has('strider') && N8.bigPuddles(6000).length > 0, run: () => { const s = addActor(new N8.Strider()); N8.attention = { x: s.x, y: s.y, t: N8.time }; } },
+    sprinkle: { w: 2, cd: 35, ok: () => W.mode === 'calm' && actors.filter((a) => a.type === 'cloud').length < 3, run: () => { const c = addActor(new N8.Cloud(-70, rand(90, 160))); c.vx = 48; c.life = 34; c.passing = true; } },
+    sunbeam: { w: 1.5, cd: 40, ok: () => W.mode === 'calm', run: () => { setMode('sunny', 11); A.chime([76, 79, 84], 0.14, 0.4); } },
+    breeze: { w: 1.5, cd: 25, ok: () => true, run: () => { W.breeze = { x: -40, dir: 1 }; W.gustT = 2.5; A.whoosh(); } },
+    flock: { w: 1.5, cd: 40, ok: () => !has('flock'), run: () => addActor(new N8.Flock()) },
+    reprise: { w: 2, cd: 30, ok: () => N8.melody.length >= 3, run: () => N8.reprise() },
     lostDuckling: { w: 1.5, cd: 80, ok: () => has('ducks') && N8.bigPuddles(4000).length >= 2, run: () => lostDuckling() },
   };
-  const OPENING = [[2.5, 'frogLeap'], [9, 'hint'], [16, 'frogArrive'], [30, 'wind'], [44, 'drizzle'], [60, 'ducks'], [78, 'robin'], [96, 'shower'], [124, 'chorus'], [138, 'snail'], [152, 'dragonfly'], [166, 'cat'], [182, 'frogArrive'], [196, 'boat']];
-  const director = { next: 0, last: {}, openIdx: 0, lastName: '' };
+  const OPENING = [[2.5, 'frogLeap'], [8, 'hint'], [13, 'butterfly'], [19, 'frogArrive'], [26, 'sprinkle'], [33, 'strider'], [40, 'wind'], [47, 'ducks'], [55, 'flock'], [63, 'drizzle'], [72, 'robin'], [84, 'sunbeam'], [96, 'shower'], [106, 'butterfly'], [115, 'flock'], [124, 'chorus'], [134, 'snail'], [144, 'dragonfly'], [154, 'cat'], [164, 'reprise'], [174, 'breeze'], [184, 'frogArrive'], [194, 'boat']];
+  const director = (N8.director = { next: 0, last: {}, openIdx: 0, lastName: '', lastEventT: 0 });
+  const MICRO = ['butterfly', 'flock', 'breeze', 'strider', 'sprinkle', 'treeDrip', 'sunbeam', 'dragonfly', 'frogArrive', 'reprise', 'robin'];
+  function runMicro() {
+    const opts = MICRO.filter((n) => n !== director.lastName && EV[n] && EV[n].ok() && (N8.time - (director.last[n] || -999)) > Math.min(EV[n].cd, 20));
+    for (let i = opts.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; const tmp = opts[i]; opts[i] = opts[j]; opts[j] = tmp; }
+    for (const n of opts) if (runEvent(n)) return true;
+    return false;
+  }
   function runEvent(name) {
     const e = EV[name];
     if (name === 'hint') { hint(); return true; }
@@ -238,27 +266,32 @@
       return true;
     }
     if (!e || !e.ok()) return false;
-    e.run(); director.last[name] = N8.time; director.lastName = name;
+    e.run(); director.last[name] = N8.time; director.lastName = name; director.lastEventT = N8.time;
     stats.events.push([Math.round(N8.time), name]);
     return true;
   }
   N8.runEvent = runEvent;
   function updateDirector(dt) {
-    const t = N8.time;
+    const t = N8.time, idle = t - stats.lastInput > 5;
     if (director.openIdx < OPENING.length && t >= OPENING[director.openIdx][0]) {
       const name = OPENING[director.openIdx][1]; director.openIdx++;
-      if (!runEvent(name)) director.next = t + 2; else director.next = Math.max(director.next, t + 9);
+      if (!runEvent(name) && name !== 'hint') runMicro();
+      director.next = Math.max(director.next, t + 9);
       return;
     }
-    if (director.openIdx < OPENING.length) return;
-    if (t < director.next) return;
-    const cands = Object.keys(EV).filter((n) => n !== director.lastName && (t - (director.last[n] || -999)) > EV[n].cd && EV[n].ok());
-    if (!cands.length) { director.next = t + 4; return; }
-    let tot = 0; for (const n of cands) tot += EV[n].w;
-    let r = Math.random() * tot, chosen = cands[0];
-    for (const n of cands) { r -= EV[n].w; if (r <= 0) { chosen = n; break; } }
-    runEvent(chosen);
-    director.next = t + rand(11, 18);
+    if (director.openIdx >= OPENING.length && t >= director.next) {
+      const cands = Object.keys(EV).filter((n) => n !== director.lastName && (t - (director.last[n] || -999)) > EV[n].cd && EV[n].ok());
+      if (!cands.length) { director.next = t + 4; return; }
+      let tot = 0; for (const n of cands) tot += EV[n].w;
+      let r = Math.random() * tot, chosen = cands[0];
+      for (const n of cands) { r -= EV[n].w; if (r <= 0) { chosen = n; break; } }
+      runEvent(chosen);
+      // when nobody is playing, the world brings something new sooner
+      director.next = t + (idle ? rand(6, 9) : rand(11, 16));
+      return;
+    }
+    // never let the world go quiet: something small and new at least every ~9 s when idle
+    if (t - director.lastEventT > (idle ? 8 : 14)) { if (!runMicro()) director.lastEventT = t - 5; }
   }
   function dropLeafFromTree(t) {
     if (floaters.filter((f) => f.alive).length > 45) return;
@@ -412,7 +445,8 @@
         P.carry = Math.min(0.05, P.carry + N8.moveWater(sx - dx / steps, sy - dy / steps, sx, sy, 0.004) * 0.2 + 0.0015);
         const pud = N8.puddleAt(sx, sy);
         const far = Math.hypot(sx - P.lastNoteX, sy - P.lastNoteY);
-        if (pud && (pud !== P.lastPud || far > 85)) { N8.playAt(sx, sy, 0.38, 'drag'); P.lastNoteX = sx; P.lastNoteY = sy; P.lastPud = pud; A.bubble(0.5); }
+        if (pud && (pud !== P.lastPud || far > 85)) { const rr = N8.playAt(sx, sy, 0.38, 'drag'); if (rr) N8.ensTap(rr.Z, sx, sy, rr.m); P.lastNoteX = sx; P.lastNoteY = sy; P.lastPud = pud; A.bubble(0.5); }
+        if (i === steps) { const Zd = N8.zoneAt(sx, sy); N8.addTint(sx, sy, 16, Zd.rgb, 0.05); if (Math.random() < 0.08) N8.addFlot('bubble', sx, sy, { s: 0.7 }); }
         // push floaters
         const fl = N8.floaterAt(sx, sy, 50); if (fl && fl.state === 'float') { fl.vx += dx * 3; fl.vy += dy * 3; }
       } else {
@@ -459,7 +493,7 @@
     stats.taps++;
     let res = '';
     switch (P.mode) {
-      case 'actor': { const a = P.target; res = a.type + ':' + (a.tap ? a.tap(x, y) : 'none'); break; }
+      case 'actor': { const a = P.target; res = a.type + ':' + (a.tap ? a.tap(x, y) : 'none'); N8.select(a); break; }
       case 'umb': res = 'umbrella:' + umb.tap(x); break;
       case 'sky': {
         const W2 = N8.weather;
@@ -475,7 +509,6 @@
         break;
       }
       case 'water': {
-        const W2 = N8.weather;
         const r = N8.playAt(x, y, 0.85, 'tap');
         const p = r ? r.p : N8.puddleAt(x, y);
         const big = p ? p.size : 0.3;
@@ -483,8 +516,9 @@
         N8.splash(x, y, 0.7 + big * 0.3);
         A.splash(0.5, panOf(x));
         N8.lastSplash = { x, y, t: N8.time, power: 0.7 + big * 0.5 };
+        // splashes land on the dry rim as dark wet spots that dry slowly
+        for (let i = 0; i < 3; i++) { const a = rand(0, 6.28), d = rand(40, 90) * pscale(y); const sx = x + Math.cos(a) * d, sy = y + Math.sin(a) * d * 0.4; if (!N8.isWater(sx, sy)) { decals.push({ k: 'spot', x: sx, y: sy, r: rand(2.5, 4.5) * pscale(y), life: 50, max: 50 }); N8.addWet(sx, sy, 6, 0.5); } }
         // stomping in one spot makes it muddy
-        P.k = N8.cellOf(x, y);
         N8.tapHist = (N8.tapHist || []).filter((h) => N8.time - h.t < 2.2); N8.tapHist.push({ x, y, t: N8.time });
         const near = N8.tapHist.filter((h) => Math.hypot(h.x - x, h.y - y) < 40).length;
         if (near >= 3) { N8.addMud(x, y, 40, 0.35); N8.discover('water:mud'); }
@@ -492,7 +526,9 @@
           if (a.type === 'robin' && Math.hypot(a.x - x, a.y - y) < 140) a.startle();
           if (a.type === 'snail' && Math.hypot(a.x - x, (a.y - y) * 1.5) < 140) a.hide();
         }
-        res = 'water:' + (r ? r.tb : 'none');
+        let react = 'none';
+        if (r) react = N8.puddleTap(x, y, r);
+        res = 'water:' + (r ? r.Z.id + ':' + react : 'none');
         break;
       }
       case 'field': {
@@ -543,6 +579,7 @@
     for (let i = actors.length - 1; i >= 0; i--) { const a = actors[i]; a.update(dt); if (a.alive === false) actors.splice(i, 1); }
     for (let i = floaters.length - 1; i >= 0; i--) { const f = floaters[i]; if (f.state !== 'held') f.update(dt); if (!f.alive) floaters.splice(i, 1); }
     N8.updateParts(dt);
+    N8.ensUpdate(dt);
     for (const fl of flowers) fl.grow = Math.min(1, fl.grow + dt * 0.7);
     for (let i = hints.length - 1; i >= 0; i--) { const h = hints[i]; h.t += dt; if (h.t > h.life) hints.splice(i, 1); else if ((h.t % 1.5) < dt) N8.drop(h.x, h.y, 6 * pscale(h.y), 0.35, 0.05); }
     // gentle re-invitation if nobody plays for a while
@@ -565,6 +602,7 @@
   }
   N8.drawWorld = function (ctx) {
     N8.drawDecals(ctx);
+    N8.drawFlot(ctx);
     drawLights(ctx);
     for (const h of hints) {
       const a = Math.sin(Math.min(1, h.t / 0.5) * Math.PI / 2) * Math.max(0, 1 - h.t / h.life);
@@ -577,8 +615,10 @@
     for (const a of actors) { if (a.type === 'cloud') continue; if (a.type === 'ducks') { for (const m of a.members()) list.push(m); } else list.push(a); }
     for (const f of floaters) list.push(f);
     for (const fl of flowers) list.push({ y: fl.y, fl });
+    for (const pd of N8.pads) list.push(pd);
     list.push({ y: umb.baseY - 40, umb: true });
-    list.sort((a, b) => (a.y + (a.z && a.type === 'leaf' ? 0 : 0)) - (b.y));
+    list.sort((a, b) => (a.type === 'pad' ? a.y - 30 : a.y) - (b.type === 'pad' ? b.y - 30 : b.y));
+    N8.drawSelection(ctx);
     const held = [];
     for (const it of list) {
       if (it.umb) { SPR.umbrella(ctx, umb); continue; }
@@ -594,6 +634,7 @@
     SPR.umbrella(ctx, umb, true); ctx.restore();
     for (const a of actors) { if (a.type === 'ducks') a.members().forEach((m) => m.drawRefl(ctx)); else if (a.drawRefl) a.drawRefl(ctx); }
     for (const f of floaters) f.drawRefl && f.drawRefl(ctx);
+    for (const p of N8.pads) p.drawRefl(ctx);
   };
 
   // ======================= debug / test hooks =======================
@@ -607,6 +648,9 @@
       };
     },
     pointers() { return pointers.size; },
+    plays() { return N8.lastPlays.slice(); },
+    band() { return { level: N8.ens.level, unlocked: [...N8.ens.unlocked], joins: N8.ens.joins.slice() }; },
+    traces() { return { flotsam: N8.flotsam.length, pads: N8.pads.length, tintCells: N8.tintCells(0.05), spots: decals.filter((d) => d.k === 'spot').length, zones: N8.ZONES.map((z) => [z.id, z.plays, z.level]) }; },
     modeAt(x, y) { const a = hitActor(x, y); if (a) return 'actor:' + a.type; if (N8.inUmbrella(x, y)) return 'umb'; if (y < 250 && !treeAt(x, y)) return 'sky'; if (treeAt(x, y)) return 'tree'; if (N8.isWater(x, y)) return 'water'; if (y < 312) return 'house'; if (x < 968 && y < GEO.leftCurbY(x) - 4) return 'field'; return 'ground'; },
     puddleScreen() { const p = N8.DEPTH.puddles.slice().sort((a, b) => b.area - a.area); return p.slice(0, 6).map((q) => ({ x: q.cx, y: q.cy, area: q.area, note: q.note })); },
   };
