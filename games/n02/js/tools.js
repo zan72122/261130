@@ -149,6 +149,8 @@
   T.move = function (p) {
     const d = p.drag;
     if (!d) return;
+    if (G.Director) G.Director.touched();
+    T.hint = null;
     const x = p.x, y = p.y;
     if (d.k === 'cherry' || d.k === 'cream' || d.k === 'pitcher') { d.x = x; d.y = y; if (d.k === 'cherry') d.moved = d.moved || p.moved > 10 * U; }
     if (d.k === 'charPend' && p.moved > 10 * U) {
@@ -248,12 +250,22 @@
     if (G.Audio) G.Audio.boing(1.2 - v * 0.5 + tapCombo * 0.05);
     G.FX.ripple(x, y, 28 * U, 'rgba(255,240,220,');
     G.stats.taps++;
-    // shaking loosens caramel: new drips start above the tap (a lasting mark)
+    // shaking loosens caramel: fresh drips start right where it was touched (a lasting mark)
     const pud = G.pud;
+    pud.spawnAgent(M.wrap01(u + (Math.random() - 0.5) * 0.02), Math.min(0.92, v + 0.015), 0.06 + 0.03 * s, 0.06 + Math.random() * 0.03);
     let n = 0;
     for (let k = 0; k < 8 && n < 1 + tapCombo * 0.5; k++) {
       const uu = M.wrap01(u + (Math.random() - 0.5) * 0.12), vv = Math.min(0.9, v + Math.random() * 0.25);
       if (pud.liqAt(pud.C, uu, vv) > 0.14) { pud.spawnAgent(uu, vv, 0.05 + 0.03 * s, 0.05 + Math.random() * 0.03); n++; }
+    }
+    // a soft fingertip dimple stays in the jelly
+    pud.press(u, v, 2.5);
+    // shaken hard: little soft pieces break off and tumble down to the plate
+    if (tapCombo >= 2) {
+      const sp = pud.surf(u, v, new Array(6));
+      for (let k = 0; k < 1 + (tapCombo > 3 ? 1 : 0); k++)
+        G.FX.crumb(sp[0] + sp[3] * 0.08, sp[1] + sp[4] * 0.08, sp[2] + sp[5] * 0.08, sp[3] * 0.9 + (Math.random() - 0.5) * 0.6, 0.8, sp[5] * 0.9, 0.05 + Math.random() * 0.03, pud.liqAt(pud.S, u, v));
+      pud.scoop(u, v, 0.08);
     }
     if (Math.random() < 0.5) G.FX.bubble(M.wrap01(u + (Math.random() - 0.5) * 0.05), v + 0.03, 0.8);
     // cherries hop
@@ -305,6 +317,9 @@
   function tapSmall(sp) {
     sp.jv -= 7;
     sp.taps = (sp.taps || 0) + 1;
+    // every tap leaves a little shiny star sticker (up to five)
+    if (!sp.stars) sp.stars = [];
+    if (sp.stars.length < 5) sp.stars.push({ a: Math.random() * TAU, x: (Math.random() - 0.5) * 1.2, y: Math.random() * 0.6, c: M.pick(['#ffd84a', '#ff9fb8', '#9fd8ff', '#b6f0a8', '#d6b4ff']) });
     const idx = T.small.indexOf(sp);
     if (G.Audio) G.Audio.note(idx >= 0 ? idx : 3 + T.shelf.indexOf(sp));
     G.FX.icon(sp.x, sp.y - 50 * U * sp.size, 'note', 0.9);
@@ -405,9 +420,9 @@
     const mv = Math.hypot(x - (d.px || x), y - (d.py || y));
     d.px = x; d.py = y;
     if (mv < 0.5) return;
-    const want = Math.min(1 - d.load, mv / U * 0.02);
-    const r = G.pud.scoop(pk.u, pk.v, want * 1.3);
-    const gotN = Math.min(1 - d.load, r.amt * 9);
+    const want = Math.min(0.5, mv / U * 0.03);
+    const r = G.pud.scoop(pk.u, pk.v, want);
+    const gotN = Math.min(1 - d.load, r.amt * 0.4);
     if (gotN > 0.0005) {
       const w = gotN / Math.max(0.001, d.load + gotN);
       d.stain = M.lerp(d.stain, r.stain, w);
@@ -566,7 +581,7 @@
     G.stats.pours++;
   }
   // the jug floats above the finger; caramel lands where the finger points
-  function jugSpout(x, y) { return [x + 2 * U, y - 92 * U]; }
+  function jugSpout(x, y) { return [x + 2 * U, y - 100 * U]; }
   function pitcherPour(d, dt) {
     const [sx, sy] = jugSpout(d.x, d.y);
     const lx = d.x, ly = d.y - 6 * U;
@@ -918,6 +933,13 @@
         ctx.beginPath(); ctx.arc(9 * s, -14.5 * s, 0.6 * s, 0, TAU); ctx.arc(11 * s, -14.5 * s, 0.6 * s, 0, TAU); ctx.fill();
       }
     }
+    if (sp.stars) for (const st of sp.stars) {
+      ctx.fillStyle = st.c;
+      G.FX.star(ctx, st.x * r, -h * (0.25 + st.y * 0.55), 3.6 * s, st.a + t * 0.5);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.8)';
+      ctx.beginPath(); ctx.arc(st.x * r - 1 * s, -h * (0.25 + st.y * 0.55) - 1 * s, 0.8 * s, 0, TAU); ctx.fill();
+    }
     if (sp.cream) G.Items.drawCream2D(ctx, 0, -h - 2 * s, 9 * s);
     if (sp.cherry) G.Items.drawCherry2D(ctx, 1 * s, -h - (sp.cream ? 16 : 6) * s, 5 * s, true);
     ctx.restore();
@@ -1038,12 +1060,22 @@
       ctx.fillRect(p.x0 - 1.2 * U + wv * 0.3, p.y0 + 4 * U, 1.6 * U, (p.y1 - p.y0) * 0.5);
       if (!p.miss) { ctx.fillStyle = '#c96a20'; ctx.beginPath(); ctx.ellipse(p.x1, p.y1, 10 * U, 4 * U, 0, 0, TAU); ctx.fill(); }
     }
+    // gentle glow on good places to drop what is being carried (no words, just light)
+    for (const d of G.pointersDrag ? G.pointersDrag() : []) {
+      const a = 0.45 + 0.35 * Math.sin(t * 7);
+      const ring = (x, y, r) => { ctx.strokeStyle = `rgba(255,244,190,${a})`; ctx.lineWidth = 4 * U; ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.stroke(); };
+      if (d.k === 'spoon' && d.load > 0.3) ring(T.props.mold.x, T.props.mold.y - 18 * U, 54 * U);
+      if (d.k === 'cherry' || d.k === 'cream' || d.k === 'pitcher' || (d.k === 'spoon' && d.load > 0.3)) {
+        const want = d.k === 'pitcher' ? 'caramel' : d.k === 'spoon' ? 'scoop' : d.k;
+        for (const c of G.Chars.list) if (c.wish && c.wish.type === want && c.vis > 0.5) ring(c.sx, c.sy - 22 * U * c.k, 30 * U * c.k);
+      }
+    }
     // dragged tools
     for (const d of G.pointersDrag ? G.pointersDrag() : []) {
       if (d.k === 'spoon' && d.x !== undefined) drawActiveSpoon(ctx, d, t);
       else if (d.k === 'cherry' && d.x !== undefined) G.Items.drawCherry2D(ctx, d.x, d.y - 26 * U, 11 * U, true);
       else if (d.k === 'cream' && d.x !== undefined) drawBag(ctx, d.x + 4 * U, d.y - 24 * U, U * 1.05, -0.55, 0.5 + 0.5 * Math.sin(t * 10));
-      else if (d.k === 'pitcher' && d.x !== undefined) drawJug(ctx, d.x + 44 * U, d.y - 50 * U, U * 1.1, -0.75);
+      else if (d.k === 'pitcher' && d.x !== undefined) drawJug(ctx, d.x + 52 * U, d.y - 46 * U, U * 1.45, -0.8);
     }
     G.Chars.drawHeld(ctx, t);
     // ghost hand hint

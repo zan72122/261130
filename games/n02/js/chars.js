@@ -163,7 +163,7 @@
     const dest = { m: 'plate', a, r: 2.45 + Math.random() * 0.35 };
     const to = C.locScreen(dest, [0, 0, 0, 0]);
     c.loc = { m: 'air', x0: from[0], y0: from[1], dest, t: 0, T: 0.75 + strength * 0.15, h: 70 + strength * 60 };
-    c.plan = []; c.act = null;
+    c.plan = []; c.act = null; c.sleeping = false; c.seq = null;
     C.feel(c, c.def.brave > 0.6 ? 'wee' : 'surprised', 1.2);
     c.gest = 'flail'; c.gestT = 2;
   }
@@ -194,6 +194,7 @@
   function wake(c) {
     c.sleeping = false;
     c.act = null;
+    c.seq = null;
     C.feel(c, c.def.grumpy > 0.45 ? 'grumpy' : 'sleepy', 2);
   }
   // tapped directly
@@ -283,6 +284,7 @@
   // where does it land when released at screen (x,y)? decided by tools.js
   C.dropTo = function (c, dest, how) {
     const from = [c.sx, c.sy];
+    c.sleeping = false; c.act = null; c.plan = [];
     c.loc = { m: 'air', x0: from[0], y0: from[1], dest, t: 0, T: 0.35, h: 20, how: how || '' };
     c.gest = 'flail'; c.gestT = 0.4;
   };
@@ -482,8 +484,9 @@
         c.climbing = true;
         if (L.s >= 1) { c.loc = { m: 'pud', u: L.L.u1, v: Math.min(0.95, L.L.v1 + 0.02) }; c.climbing = false; }
       } else if (c.sleeping) {
+        if (!c.act) c.act = { k: 'nap', t: 6 };
         c.act.t -= dt;
-        if (c.act.t <= 0) { c.sleeping = false; c.act = null; C.feel(c, 'happy', 1.2, true); c.gest = 'stretch'; c.gestT = 1.2; }
+        if (c.act.t <= 0) { c.sleeping = false; c.act = null; c.seq = null; C.feel(c, 'happy', 1.2, true); c.gest = 'stretch'; c.gestT = 1.2; }
       } else if (c.plan.length) {
         const st = c.plan[0];
         if (st.go) {

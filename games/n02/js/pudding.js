@@ -259,11 +259,13 @@
           const i = ((Math.round(fu) + di) % GU + GU) % GU;
           const dd = (di + Math.round(fu) - fu) ** 2 + (j - fv) ** 2;
           const w = Math.exp(-dd / (rad * rad * 0.5));
-          this.Wv[j * GU + i] -= strength * 1.6 * w;
+          this.Wv[j * GU + i] -= strength * 2.4 * w;
         }
-      this.vx += strength * 0.55 * (dirX || 0) + (Math.random() - 0.5) * 0.1 * strength;
-      this.vz += -strength * 0.25;
-      this.vy -= strength * 0.35 * (0.4 + v);
+      let dx = dirX || 0;
+      if (Math.abs(dx) < 0.5) dx = (dx >= 0 ? 1 : -1) * 0.5 + (Math.random() - 0.5) * 0.2;
+      this.vx += strength * 1.7 * dx;
+      this.vz += -strength * 0.35;
+      this.vy -= strength * 0.75 * (0.4 + v);
       this.energy += strength;
     }
     // gentle press (stroking), leaves a tiny permanent groove
@@ -305,19 +307,22 @@
     // scoop: removes material; returns {amt, car, stain, cream}
     scoop(u, v, want) {
       const fu = M.wrap01(u) * GU, fv = M.clamp(v, 0.03, 0.97) * (GV - 1);
-      const rad = 3.3;
+      const rad = 2.3;
       let got = 0;
-      const maxD = 0.4;
-      for (let j = Math.max(1, Math.floor(fv - rad)); j <= Math.min(GV - 2, Math.ceil(fv + rad)); j++)
-        for (let di = -5; di <= 5; di++) {
+      const maxD = 0.42;
+      for (let j = Math.max(1, Math.floor(fv - rad - 2)); j <= Math.min(GV - 2, Math.ceil(fv + rad + 2)); j++)
+        for (let di = -6; di <= 6; di++) {
           const i = ((Math.round(fu) + di) % GU + GU) % GU;
           const dd = (di + Math.round(fu) - fu) ** 2 + (j - fv) ** 2;
           const w = Math.exp(-dd / (rad * rad * 0.45));
           const g = j * GU + i;
           const lim = maxD * Math.min(1, this.prR[j] / 1.2);
-          const add = Math.min(want * 0.085 * w, Math.max(0, lim - this.D[g]));
+          const add = Math.min(want * 0.12 * w, Math.max(0, lim - this.D[g]));
           this.D[g] += add;
           got += add;
+          // material pushed aside forms a soft lip around the hollow
+          const ring = Math.exp(-((Math.sqrt(dd) - rad * 1.25) ** 2) / 1.2);
+          if (this.D[g] > -0.05) this.D[g] -= want * 0.012 * ring;
           this.Wv[g] -= 0.25 * w;
         }
       // what was there?
@@ -402,9 +407,9 @@
       for (let s = 0; s < sub; s++) {
         // breathing target
         const by = 0.007 * Math.sin(t * 1.5) + 0.003 * Math.sin(t * 0.37);
-        this.vx += (-140 * this.sx - 2.0 * this.vx) * h;
+        this.vx += (-90 * this.sx - 1.6 * this.vx) * h;
         this.sx += this.vx * h;
-        this.vz += (-140 * this.sz - 2.0 * this.vz) * h;
+        this.vz += (-90 * this.sz - 1.6 * this.vz) * h;
         this.sz += this.vz * h;
         this.vy += (-240 * (this.sy - by) - 4.5 * this.vy) * h;
         this.sy += this.vy * h;
@@ -486,13 +491,14 @@
         a.du = M.clamp(a.du, -0.25, 0.25);
         // dent pooling
         const dent = this.geoAt(this.D, a.u, a.v);
-        const cap = dent / 0.045;
+        const cap = (dent / 0.045) * 0.5;
         const here = this.liqAt(this.C, a.u, a.v);
-        if (dent > 0.02 && here < cap * 0.95 && a.vol > 0.001) {
-          const used = this.paint(this.C, a.u, a.v, a.w * 2.2, Math.min(cap, here + 0.25), 0);
+        if (dent > 0.03 && here < cap * 0.95 && a.vol > 0.001) {
+          // caramel collects in the scooped hollow (only the bottom half fills)
+          const used = this.paint(this.C, a.u, a.v, a.w * 1.8, Math.min(cap, here + 3 * dt), 0);
           a.vol -= used * 0.6 + dt * 0.01;
           a.stall += dt;
-          if (a.stall < 4) continue;
+          if (a.stall < 5) continue;
         }
         const speed = (0.05 + 0.24 * Math.min(1, a.vol / 0.12)) * (0.25 + slope) * (a.age < 0.6 ? a.age / 0.6 : 1);
         const ds = speed * dt;
@@ -545,7 +551,7 @@
         for (let i = 0; i < LU; i++) {
           const L = j * LU + i;
           const dent = this.geoAt(this.D, (i + 0.5) / LU, v);
-          const hold = 0.14 + dent / 0.045;
+          const hold = 0.14 + (dent / 0.045) * 0.5;
           const ex = C[L] - hold;
           let f = 0;
           if (ex > 0) {
@@ -623,8 +629,11 @@
     packGeo() {
       const b = this.geoBytes, D = this.D, n = GU * GV;
       for (let g = 0; g < n; g++) {
-        let d = D[g] * 600;
-        b[g * 4] = d > 255 ? 255 : d;
+        const dv = D[g];
+        let d = dv * 600;
+        b[g * 4] = d > 255 ? 255 : d < 0 ? 0 : d;
+        let l = -dv * 2550;
+        b[g * 4 + 1] = l > 255 ? 255 : l < 0 ? 0 : l;
       }
       return b;
     }

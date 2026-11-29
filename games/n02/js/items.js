@@ -23,6 +23,10 @@
 
   // ---------- cherries ----------
   I.addCherry = function (mode, o) {
+    if (I.cherries.length > 44) {
+      const i = I.cherries.findIndex((c) => c.mode === 'plate' || c.mode === 'pud');
+      if (i >= 0) I.cherries.splice(i, 1);
+    }
     const c = Object.assign({ id: I.uid(), mode, u: 0, v: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, r: 0.088, sink: 0, wob: 0, wv: 0, age: 0, stem: Math.random() < 0.7, cream: null, ox: 0, oz: 0, sa: Math.random() * TAU }, o);
     I.cherries.push(c);
     return c;
@@ -44,6 +48,7 @@
 
   // ---------- cream ----------
   I.addCream = function (u, v, size, stack) {
+    if (I.creams.length > 70) { const d = I.creams.find((x) => x.v < 0.8) || I.creams[0]; d.melt = Math.max(d.melt, 0.85); }
     const d = { id: I.uid(), u, v, size: size || 0.2, stack: stack || 0, age: 0, melt: 0, seed: Math.random(), grow: 0, wob: 0, wv: 0, tint: 0 };
     I.creams.push(d);
     return d;
