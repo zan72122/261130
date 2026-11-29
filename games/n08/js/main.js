@@ -73,6 +73,7 @@
     renderer.texData('tWave', WV.NX, WV.NY, WV.tex);
     if (D.dirty) { renderer.texData('tWater', D.DX, D.DY, D.tex); D.dirty = false; }
     if (PM.dirty || !renderer.tex.tPaint) { renderer.texData('tPaint', PM.PX, PM.PY, PM.tex); PM.dirty = false; }
+    const TM = N8.TINT; if (TM.dirty || !renderer.tex.tTint) { renderer.texData('tTint', TM.TX, TM.TY, TM.tex); TM.dirty = false; }
     // dynamic reflections
     const dc = N8.dynCtx;
     dc.setTransform(1, 0, 0, 1, 0, 0); dc.clearRect(0, 0, N8.dyn.width, N8.dyn.height);

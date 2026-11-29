@@ -130,7 +130,7 @@
       if (i < DX - 1 && road[k + 1]) { const r = k + 1; let f = K * (s - g[r] - w[r]); f = f > 0 ? Math.min(f, w[k] * 0.24) : Math.max(f, -w[r] * 0.24); DW[k] -= f; DW[r] += f; }
       if (j < DY - 1 && road[k + DX]) { const r = k + DX; let f = K * (s - g[r] - w[r]); f = f > 0 ? Math.min(f, w[k] * 0.24) : Math.max(f, -w[r] * 0.24); DW[k] -= f; DW[r] += f; }
     }
-    const tw = D.total || 60000, evs = tw < 52000 ? 0.12 : tw < 66000 ? 0.45 : 1 + (tw - 66000) / 14000 * 2.5;
+    const tw = D.total || 60000, evs = tw < 52000 ? 0.12 : tw < 72000 ? 0.45 : 1 + (tw - 72000) / 14000 * 2.5;
     const rain = D.rain * dt, ev0 = 0.0004 * D.evap * dt * evs;
     const wet = D.wet, mud = D.mud;
     const wetDecay = Math.pow(0.985, dt), mudDecay = Math.pow(0.93, dt);
@@ -295,6 +295,46 @@
     }
   }
 
+
+  // ================= pigment carried by the water (world-space) =================
+  // each puddle you play gets its own colour; the colour spreads through the water,
+  // and when the water recedes it stays behind as a stain ("tide line") on the asphalt.
+  const TX = 120, TY = 90, TN = TX * TY;
+  const TM = (N8.TINT = { TX, TY, r: new Float32Array(TN), g: new Float32Array(TN), b: new Float32Array(TN), a: new Float32Array(TN), wet: new Uint8Array(TN), tex: new Uint8Array(TN * 4), acc: 0, dirty: true });
+  const TR = new Float32Array(TN), TG = new Float32Array(TN), TB = new Float32Array(TN), TA = new Float32Array(TN);
+  N8.addTint = function (x, y, rad, col, amt) {
+    const cx = x / W * TX, cy = y / H * TY, rr = Math.max(0.8, rad / W * TX);
+    for (let j = Math.max(0, (cy - rr) | 0); j <= Math.min(TY - 1, (cy + rr) | 0); j++) for (let i = Math.max(0, (cx - rr) | 0); i <= Math.min(TX - 1, (cx + rr) | 0); i++) {
+      const dx = (i + 0.5 - cx) / rr, dy = (j + 0.5 - cy) / rr, d2 = dx * dx + dy * dy; if (d2 > 1) continue;
+      const k = j * TX + i, w = amt * (1 - d2);
+      TM.r[k] += col[0] / 255 * w; TM.g[k] += col[1] / 255 * w; TM.b[k] += col[2] / 255 * w; TM.a[k] += w;
+      if (TM.a[k] > 1.1) { const s = 1.1 / TM.a[k]; TM.r[k] *= s; TM.g[k] *= s; TM.b[k] *= s; TM.a[k] = 1.1; }
+    }
+    TM.dirty = true;
+  };
+  N8.tintAt = (x, y) => TM.a[clamp((y / H * TY) | 0, 0, TY - 1) * TX + clamp((x / W * TX) | 0, 0, TX - 1)];
+  N8.tintCells = (th) => { let n = 0; for (let k = 0; k < TN; k++) if (TM.a[k] > th) n++; return n; };
+  function tintStep() {
+    const r = TM.r, g = TM.g, b = TM.b, a = TM.a, wet = TM.wet;
+    for (let j = 0; j < TY; j++) for (let i = 0; i < TX; i++) { const k = j * TX + i; wet[k] = N8.depthAt((i + 0.5) * W / TX, (j + 0.5) * H / TY) > WTH * 0.8 ? 1 : 0; }
+    TR.set(r); TG.set(g); TB.set(b); TA.set(a);
+    const K = 0.05;
+    for (let j = 0; j < TY; j++) for (let i = 0; i < TX; i++) {
+      const k = j * TX + i; if (!wet[k]) continue;
+      if (i < TX - 1 && wet[k + 1]) { const n = k + 1; const fa = K * (a[k] - a[n]), fr = K * (r[k] - r[n]), fg = K * (g[k] - g[n]), fb = K * (b[k] - b[n]); TA[k] -= fa; TA[n] += fa; TR[k] -= fr; TR[n] += fr; TG[k] -= fg; TG[n] += fg; TB[k] -= fb; TB[n] += fb; }
+      if (j < TY - 1 && wet[k + TX]) { const n = k + TX; const fa = K * (a[k] - a[n]), fr = K * (r[k] - r[n]), fg = K * (g[k] - g[n]), fb = K * (b[k] - b[n]); TA[k] -= fa; TA[n] += fa; TR[k] -= fr; TR[n] += fr; TG[k] -= fg; TG[n] += fg; TB[k] -= fb; TB[n] += fb; }
+    }
+    const t = TM.tex;
+    for (let k = 0; k < TN; k++) {
+      const dk = wet[k] ? 0.9994 : 0.99978; // pigment in water fades slowly; stains on the road last for minutes
+      a[k] = TA[k] * dk; r[k] = TR[k] * dk; g[k] = TG[k] * dk; b[k] = TB[k] * dk;
+      const o = k * 4, aa = a[k];
+      if (aa > 0.004) { t[o] = clamp(r[k] / aa, 0, 1) * 255; t[o + 1] = clamp(g[k] / aa, 0, 1) * 255; t[o + 2] = clamp(b[k] / aa, 0, 1) * 255; t[o + 3] = clamp(aa, 0, 1) * 255; }
+      else { t[o] = t[o + 1] = t[o + 2] = 200; t[o + 3] = 0; }
+    }
+    TM.dirty = true;
+  }
+
   // ================= main update =================
   N8.waterUpdate = function (dt) {
     WV.acc += dt;
@@ -307,6 +347,8 @@
     if (D.compAcc > 0.35) { D.compAcc = 0; updateMask(); labelPuddles(false); }
     PM.acc += dt;
     if (PM.acc > 0.1) { PM.acc = 0; paintStep(); PM.dirty = true; }
+    TM.acc += dt;
+    if (TM.acc > 0.1) { TM.acc = 0; tintStep(); }
   };
   N8.waterEncode = function () { encodeWave(); if (D.dirty) { encodeWater(); } };
   N8.totalWater = function () { let s = 0; for (let k = 0; k < DN; k++) s += D.w[k] * D.area[(k / DX) | 0]; return s; };

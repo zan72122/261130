@@ -83,6 +83,49 @@ function check(name, ok, detail) { results.push({ name, ok: !!ok, detail }); if 
   check('tap: umbrella panels soaked with colour, persists 3 s later', after.fill > before.fill + 0.3 && umbDiff > 1.0, { fillBefore: +before.fill.toFixed(2), fillAfter: +after.fill.toFixed(2), umbrellaPixelDiff: +umbDiff.toFixed(2) });
   check('tap: pigment spread at the tapped puddle, persists 3 s later', after.paint > before.paint + 0.05, { before: +before.paint.toFixed(3), after: +after.paint.toFixed(3) });
 
+  // ---------- 2b. different puddles -> different results; traces that stay and change over time ----------
+  const zp = await page.evaluate(() => {
+    const out = [];
+    for (const id of ['bell', 'marimba', 'bass', 'harp', 'kalimba', 'flute']) {
+      const Z = N8.ZONES.find((z) => z.id === id);
+      for (let k = 0; k < 400; k++) { const x = Z.cx + (Math.random() - 0.5) * Z.rx * 1.2, y = Z.cy + (Math.random() - 0.5) * Z.ry; if (N8.debug.modeAt(x, y) === 'water' && N8.zoneAt(x, y) === Z) { out.push({ id, x, y }); break; } }
+    }
+    return out;
+  });
+  const area = (x, y) => page.evaluate(([x, y]) => { let n = 0; for (let dy = -60; dy <= 60; dy += 6) for (let dx = -150; dx <= 150; dx += 10) if (N8.isWater(x + dx, y + dy)) n++; return n; }, [x, y]);
+  const z0 = zp[0];
+  const area0 = await area(z0.x, z0.y);
+  const nPlays0 = await page.evaluate(() => N8.debug.plays().length);
+  for (const q of zp.slice(0, 4)) { const [sx, sy] = S(q.x, q.y); await page.touchscreen.tap(sx, sy); await page.waitForTimeout(500); }
+  const plays = (await page.evaluate(() => N8.debug.plays())).slice(nPlays0);
+  const sig = new Set(plays.map((p) => p.z + '/' + p.inst + '/' + p.react));
+  check('different puddles give different scales, timbres and creature reactions', plays.length >= 4 && sig.size >= 4 && new Set(plays.map((p) => p.inst)).size >= 4 && new Set(plays.map((p) => p.react)).size >= 3, { plays: plays.map((p) => [p.z, p.inst, p.m, p.react]) });
+  const tint1 = await page.evaluate(() => N8.tintCells(0.03));
+  await page.waitForTimeout(3000);
+  const tr3 = await page.evaluate((pts) => ({ tint: pts.map((q) => +N8.tintAt(q.x, q.y).toFixed(3)), flot: pts.map((q) => N8.flotsam.filter((f) => Math.hypot(f.x - q.x, f.y - q.y) < 160).length), spots: N8.decals.filter((d) => d.k === 'spot').length, tintCells: N8.tintCells(0.03) }), zp.slice(0, 4));
+  check('tapped puddles keep their colour and floating traces 3 s later', tr3.tint.every((v) => v > 0.04) && tr3.flot.filter((v) => v > 0).length >= 3, tr3);
+  await page.waitForTimeout(6000);
+  const area1 = await area(z0.x, z0.y);
+  const tr9 = await page.evaluate(() => ({ tintCells: N8.tintCells(0.03), flotsam: N8.flotsam.length }));
+  check('colour keeps spreading through the water over time (watercolour bloom)', tr9.tintCells > tint1 * 1.15, { tintedCellsAt0s: tint1, at3s: tr3.tintCells, at9s: tr9.tintCells });
+  check('tapping makes the puddle grow a little (water spreads over the rim)', area1 > area0, { waterSamplesBefore: area0, after9s: area1 });
+  await shot('02b_zones_traces_9s');
+  // persistent growth: keep playing one zone -> a lily pad grows there and stays
+  const pads0 = await page.evaluate(() => N8.pads.length);
+  const zq = zp[1] || zp[0];
+  for (let i = 0; i < 6; i++) { const [sx, sy] = S(zq.x + (i - 3) * 14, zq.y); await page.touchscreen.tap(sx, sy); await page.waitForTimeout(300); }
+  await page.waitForTimeout(3500);
+  const padInfo = await page.evaluate((id) => ({ pads: N8.pads.length, zone: N8.ZONES.find((z) => z.id === id).level, grown: N8.pads.map((p) => +p.grow.toFixed(2)) }), zq.id);
+  check('playing one puddle again and again grows a lily pad there (stays)', padInfo.pads > pads0 && padInfo.grown.some((g) => g > 0.9), { before: pads0, ...padInfo });
+  // the band grows within a phrase: more puddles in a row -> more creatures join
+  const j0 = await page.evaluate(() => N8.debug.band().joins.length);
+  const log0 = await page.evaluate(() => N8.AUDIO.log.length);
+  for (let i = 0; i < 16; i++) { const q = zp[i % zp.length]; const [sx, sy] = S(q.x + ((i * 7) % 21 - 10), q.y); await page.touchscreen.tap(sx, sy); await page.waitForTimeout(380); }
+  const band = await page.evaluate((l0) => ({ ...N8.debug.band(), voices: N8.AUDIO.log.slice(Math.max(0, N8.AUDIO.log.length - 200)).map((e) => e.k).filter((k) => k === 'croak' || k === 'peep' || k === 'chirp').length }), log0);
+  check('playing several puddles in a row makes the band grow (frogs, ducks, birds join)', band.joins.length - j0 >= 3 && band.voices > 4, { joined: band.joins.slice(j0).map((j) => j[1]), accompanimentVoices: band.voices });
+  await page.waitForTimeout(3000);
+  await shot('02c_band');
+
   // tap a frog
   const grounded = () => page.waitForFunction(() => N8.actors.some((a) => a.type === 'frog' && a.state !== 'air' && a.state !== 'held'), null, { timeout: 30000, polling: 100 });
   await grounded();
@@ -141,6 +184,15 @@ function check(name, ok, detail) { results.push({ name, ok: !!ok, detail }); if 
     const hat = await page.evaluate((id) => N8.actors.find((a) => a.id === id).hat, lf.id);
     check('drag leaf onto a frog: frog keeps wearing it 3 s later', hat > 0, { hat });
   }
+  // 3f tap a creature, then a puddle: the creature goes there (a different development)
+  await grounded();
+  const cp = await page.evaluate(() => { const f = N8.actors.find((a) => a.type === 'frog' && a.state !== 'air' && a.state !== 'held'); f.state = 'sit'; f.z = 0; f.taps = []; f.actT = 99; f.reactT = 99; const ps = N8.debug.puddleScreen().filter((p) => Math.hypot(p.x - f.x, p.y - f.y) > 250); let tgt = null; for (const p of ps) { for (let k = 0; k < 200 && !tgt; k++) { const x = p.x + (Math.random() - 0.5) * 120, y = p.y + (Math.random() - 0.5) * 40; if (N8.debug.modeAt(x, y) === 'water') tgt = [x, y]; } if (tgt) break; } return { id: f.id, fx: f.x, fy: f.y - 30 * f.s, tx: tgt[0], ty: tgt[1] }; });
+  { const [sx, sy] = S(cp.fx, cp.fy); await page.touchscreen.tap(sx, sy); }
+  await page.waitForTimeout(400);
+  { const [sx, sy] = S(cp.tx, cp.ty); await page.touchscreen.tap(sx, sy); }
+  await page.waitForTimeout(3500);
+  const cp2 = await page.evaluate((id) => { const f = N8.actors.find((a) => a.id === id); return { x: f.x, y: f.y, state: f.state, last: N8.debug.plays().slice(-1)[0] }; }, cp.id);
+  check('tap a frog, then a puddle: the frog leaps to that puddle and stays', Math.hypot(cp2.x - cp.tx, cp2.y - cp.ty) < 140 && cp2.last && /send:frog/.test(cp2.last.react), { target: [Math.round(cp.tx), Math.round(cp.ty)], now: [Math.round(cp2.x), Math.round(cp2.y)], react: cp2.last && cp2.last.react });
   await shot('03_after_drags_3s');
 
   // ---------- 4. idle 35 s ----------
@@ -148,7 +200,8 @@ function check(name, ok, detail) { results.push({ name, ok: !!ok, detail }); if 
   for (let i = 0; i <= 7; i++) { idleShots.push(await page.screenshot({ path: path.join(OUT, '04_idle_' + (i * 5) + 's.png') })); if (i < 7) await page.waitForTimeout(5000); }
   const t1 = await page.evaluate(() => N8.time); const ev1 = await page.evaluate((ev0) => N8.stats.events.slice(ev0), ev0);
   const diffs = []; for (let i = 1; i < idleShots.length; i++) diffs.push(+(await imgDiff(idleShots[i - 1], idleShots[i])).toFixed(2));
-  check('35 s without input: every 5 s window shows visible change', diffs.every((d) => d > 0.3), { meanAbsDiffPer5s: diffs, simSeconds: +(t1 - t0).toFixed(1), worldEvents: ev1.map((e) => e[1]) });
+  check('35 s without input: every 5 s window shows visible change', diffs.every((d) => d > 0.3), { meanAbsDiffPer5s: diffs, simSeconds: +(t1 - t0).toFixed(1) });
+  check('35 s without input: new things happen (visitors / weather)', ev1.length >= 2, { worldEvents: ev1.map((e) => e[0] + 's:' + e[1]) });
   // accelerated idle (simulates a long unattended period on a slow machine)
   const page2 = await ctx.newPage();
   await page2.goto(base + '?speed=4');
@@ -157,7 +210,7 @@ function check(name, ok, detail) { results.push({ name, ok: !!ok, detail }); if 
   const a1 = await page2.screenshot({ path: path.join(OUT, '05_idle_36s_simulated.png') });
   const accInfo = await page2.evaluate(() => ({ t: +N8.time.toFixed(1), events: N8.stats.events.map((e) => e[1]), frogs: N8.actors.filter((a) => a.type === 'frog').length }));
   const aDiff = await (async () => { const d = await page.evaluate(async ([a, b]) => { const load = (s) => new Promise((r) => { const i = new Image(); i.onload = () => r(i); i.src = 'data:image/png;base64,' + s; }); const [ia, ib] = await Promise.all([load(a), load(b)]); const c = document.createElement('canvas'); c.width = ia.width; c.height = ia.height; const x = c.getContext('2d'); x.drawImage(ia, 0, 0); const da = x.getImageData(0, 0, c.width, c.height).data; x.drawImage(ib, 0, 0); const db = x.getImageData(0, 0, c.width, c.height).data; let s = 0; for (let i = 0; i < da.length; i += 4) s += Math.abs(da[i] - db[i]); return s / (da.length / 4); }, [a0.toString('base64'), a1.toString('base64')]); return d; })();
-  check('36 s of simulated idle time: world changed and events happened', aDiff > 1 && accInfo.events.length >= 2, { meanAbsDiff: +aDiff.toFixed(2), ...accInfo });
+  check('36 s of simulated idle time: world changed and several new events happened', aDiff > 1 && accInfo.events.length >= 3, { meanAbsDiff: +aDiff.toFixed(2), ...accInfo });
   await page2.close();
 
   // ---------- 5. still responsive ----------
