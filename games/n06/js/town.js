@@ -52,15 +52,16 @@
   const HAZE = [190, 208, 206];
 
   function drawMountain(g, cx, peak, hw, base, col, snow, rnd) {
-    const pts = [[cx - hw, base + 40], [cx - hw * 0.62, base - (base - peak) * 0.38], [cx - hw * 0.28, peak + (base - peak) * 0.12], [cx - hw * 0.06, peak + 2], [cx + hw * 0.08, peak + 3], [cx + hw * 0.3, peak + (base - peak) * 0.16], [cx + hw * 0.66, base - (base - peak) * 0.34], [cx + hw, base + 40]];
-    const path = T.felt(g, T.rpoly(pts, hw * 0.12), col, { inset: 4, stc: U.mix(col, [255, 255, 255], 0.35), blur: 6, sy: 2, hi: 0.18, lo: 0.2 });
+    const h = base - peak;
+    const pts = [[cx - hw, base + 40], [cx - hw * 0.72, base - h * 0.22], [cx - hw * 0.42, base - h * 0.55], [cx - hw * 0.16, peak + h * 0.1], [cx - hw * 0.04, peak], [cx + hw * 0.07, peak + h * 0.03], [cx + hw * 0.22, peak + h * 0.2], [cx + hw * 0.5, base - h * 0.46], [cx + hw * 0.78, base - h * 0.18], [cx + hw, base + 40]];
+    const path = T.felt(g, T.rpoly(pts, Math.min(14, hw * 0.08)), col, { inset: 4, stc: U.mix(col, [255, 255, 255], 0.35), blur: 6, sy: 2, hi: 0.18, lo: 0.2 });
     g.save(); g.clip(path); g.fillStyle = U.rgba(U.mix(col, [40, 40, 70], 0.3), 0.35);
     g.beginPath(); g.moveTo(cx + 2, peak); g.lineTo(cx + hw * 0.2, peak + (base - peak) * 0.5); g.lineTo(cx + hw * 0.1, base + 40); g.lineTo(cx + hw + 10, base + 40); g.lineTo(cx + hw * 0.4, peak); g.fill(); g.restore();
     if (snow > 0) {
       const sh = (base - peak) * snow; const sp = [];
-      sp.push([cx - hw * 0.06 - 2, peak + 1]); sp.push([cx + hw * 0.08 + 2, peak + 2]);
-      const n = 7; for (let i = 0; i <= n; i++) { const t = i / n; const x = U.lerp(cx + hw * 0.08 + sh * 0.9, cx - hw * 0.06 - sh * 0.9, t); sp.push([x, peak + sh * (0.75 + (i % 2) * 0.35 + (rnd() - 0.5) * 0.15)]); }
-      T.felt(g, sp, [250, 251, 254], { stitch: false, blur: 3, sy: 1, hi: 0.4 });
+      sp.push([cx - hw * 0.05, peak - 1]); sp.push([cx + hw * 0.08, peak + 2]);
+      const n = 9; for (let i = 0; i <= n; i++) { const t = i / n; const x = U.lerp(cx + hw * 0.07 + sh * 0.75, cx - hw * 0.04 - sh * 0.85, t); sp.push([x, peak + sh * (0.7 + (i % 2) * 0.4 + (rnd() - 0.5) * 0.2)]); }
+      T.felt(g, T.rpoly(sp, 3), [250, 251, 254], { stitch: false, blur: 3, sy: 1, hi: 0.4 });
     }
   }
   function drawRock(g, pts, col) { T.felt(g, T.rpoly(pts, 14), col, { inset: 5, stc: U.mix(col, [255, 255, 255], 0.3), blur: 6, sy: 3, hi: 0.25, lo: 0.25 }); }
@@ -459,13 +460,16 @@
     }
     for (const p of puddles) T.draw2(ctx, SP.puddle, p.x, p.y, p.s * p.size * 0.9, p.s * p.size * 0.9);
     for (const r of ripples) { ctx.strokeStyle = `rgba(${r.col},${r.a})`; ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(r.x, r.y, r.r, r.r * 0.36, 0, 0, TAU); ctx.stroke(); }
-    // 花
+    // 花（茎はまとめて一度に描く）
+    const stems = new Path2D();
+    for (const f of flowers) { if (f.stage < 3 || (f.cell && f.cell.snow > 0.55)) continue; const sw = Math.sin(W.t * 2 + f.ph) * (0.12 + W.wind * 0.25); const s = f.s * (1 + f.pop * 0.5); stems.moveTo(f.x, f.y); stems.lineTo(f.x + Math.sin(sw) * 9 * s, f.y - 9 * s); }
+    ctx.strokeStyle = '#5e8f45'; ctx.lineWidth = 1.3; ctx.stroke(stems);
     for (const f of flowers) {
       if (f.cell && f.cell.snow > 0.55) continue;
       const sw = Math.sin(W.t * 2 + f.ph) * (0.12 + W.wind * 0.25); const pop = 1 + f.pop * 0.5; const s = f.s * pop;
       if (f.stage <= 1) T.draw(ctx, SP.sprout, f.x + sw * 3 * s, f.y, s * 0.8);
       else if (f.stage === 2) { T.draw(ctx, SP.leaf, f.x + sw * 3 * s, f.y, s * 0.9); ctx.fillStyle = f.hue >= 0 && f.hue < DYE_HUES.length ? U.rgba(U.hsl(DYE_HUES[f.hue], 60, 70)) : '#e9a7b8'; ctx.beginPath(); ctx.ellipse(f.x + Math.sin(sw) * 8 * s, f.y - 10 * s, 2.6 * s, 3.4 * s, sw, 0, TAU); ctx.fill(); }
-      else { ctx.strokeStyle = '#5e8f45'; ctx.lineWidth = 1.2 * s; ctx.beginPath(); ctx.moveTo(f.x, f.y); ctx.lineTo(f.x + Math.sin(sw) * 9 * s, f.y - 9 * s); ctx.stroke(); T.draw(ctx, SP.flower[Math.max(0, f.hue)], f.x + Math.sin(sw) * 9 * s, f.y - 10 * s, s * 0.95); }
+      else { T.draw(ctx, SP.flower[Math.max(0, f.hue)], f.x + Math.sin(sw) * 9 * s, f.y - 10 * s, s * 0.95); }
     }
   };
   Town.drawObjects = function (ctx) {

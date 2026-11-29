@@ -76,8 +76,8 @@
     if (m) hum(p, m, { g: 0.045, lp: 1100 });
   };
   // ---- 道具・素材 ----
-  A.snip = function () { if (!rl('snip', 0.09)) return; noise({ f: 2200, ft: 'bandpass', q: 1.4, a: 0.003, d: 0.05, g: 0.06, wet: 0.1 }); tone({ f: 1250, f2: 900, a: 0.002, d: 0.06, g: 0.018, wet: 0.1 }); };
-  A.poff = function (size = 1) { if (!rl('poff', 0.07)) return; noise({ f: 520 + Math.random() * 200, ft: 'lowpass', a: 0.015, d: 0.22 + size * 0.05, g: 0.06, wet: 0.35 }); tone({ f: 180 + Math.random() * 40, f2: 120, a: 0.01, d: 0.18, g: 0.035 }); };
+  A.snip = function () { if (!rl('snip', 0.16)) return; noise({ f: 1900, ft: 'bandpass', q: 1.2, a: 0.004, d: 0.05, g: 0.045, wet: 0.12 }); tone({ f: 1100, f2: 820, a: 0.003, d: 0.06, g: 0.014, wet: 0.12 }); };
+  A.poff = function (size = 1) { if (!rl('poff', 0.12)) return; noise({ f: 520 + Math.random() * 200, ft: 'lowpass', a: 0.015, d: 0.22 + size * 0.05, g: 0.06, wet: 0.35 }); tone({ f: 180 + Math.random() * 40, f2: 120, a: 0.01, d: 0.18, g: 0.035 }); };
   A.drip = function (y, soft) { if (!rl('drip', soft ? 0.05 : 0.11)) return; const base = soft ? 700 : 520 + (1080 - y) * 0.8; const f = nf(base, U.pick(PENTA)); tone({ f, f2: f * 1.5, glide: 0.05, a: 0.003, d: 0.12, g: soft ? 0.022 : 0.03, wet: 0.45 }); };
   A.snowTink = function () { if (!rl('snow', 0.25)) return; tone({ f: nf(1046, U.pick(PENTA)), a: 0.01, d: 0.5, g: 0.012, wet: 0.6 }); };
   A.bloom = function (x) { if (!rl('bloom', 0.13)) return; const f = nf(523, PENTA[(Math.abs(x | 0) % 7) + 2]); tone({ f, a: 0.01, d: 0.45, g: 0.03, wet: 0.5 }); tone({ f: f * 1.5, a: 0.01, d: 0.4, g: 0.015, t0: 0.08, wet: 0.5 }); };
@@ -89,7 +89,7 @@
   A.chirp = function () { if (!rl('chirp', 0.3)) return; for (let i = 0; i < 2; i++) tone({ f: 2200 + Math.random() * 300, f2: 2900, glide: 0.05, a: 0.005, d: 0.06, g: 0.012, t0: i * 0.1, wet: 0.3 }); };
   A.blow = function () { if (!rl('blow', 0.5)) return; noise({ f: 900, f2: 400, ft: 'bandpass', q: 0.5, a: 0.04, d: 0.35, g: 0.05 }); };
   A.chime = function (i) { const f = nf(784, PENTA[i % PENTA.length]); tone({ f, a: 0.004, d: 1.4, g: 0.035, wet: 0.6 }); tone({ f: f * 2.76, a: 0.004, d: 0.6, g: 0.008, wet: 0.6 }); };
-  A.comb = function () { if (!rl('comb', 0.05)) return; noise({ f: 3000, ft: 'bandpass', q: 3, a: 0.002, d: 0.025, g: 0.025, wet: 0.1 }); };
+  A.comb = function () { if (!rl('comb', 0.09)) return; noise({ f: 2400, ft: 'bandpass', q: 2.5, a: 0.003, d: 0.03, g: 0.018, wet: 0.15 }); };
   A.brush = function (on) { if (!ac) return; brushGain.gain.setTargetAtTime(on ? 0.035 : 0, ac.currentTime, 0.06); };
   A.spray = function (on, hue) { if (!ac) return; sprayGain.gain.setTargetAtTime(on ? 0.04 : 0, ac.currentTime, on ? 0.04 : 0.12); if (on) sprayFilt.frequency.setTargetAtTime(2000 + (hue || 0) * 4, ac.currentTime, 0.1); };
   A.rainBed = function (n) { if (!ac) return; rainGain.gain.setTargetAtTime(Math.min(0.045, n * 0.0007), ac.currentTime, 0.4); };

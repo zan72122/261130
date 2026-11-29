@@ -365,7 +365,7 @@
     yawn: { cd: 40, ok: () => W.night > 0.6, run: () => { Barber.setExpr('yawn', 2, 'yawn'); const c = Customer.cur; if (c && c.state === 'seated') setTimeout(() => c.setExpr('sleep', 3), 900); } },
     moon: { cd: 30, ok: () => W.night > 0.7, run: () => { moonFace = 3; } },
     sneeze: { cd: 45, ok: () => { const c = Customer.cur; return c && c.state === 'seated' && W.idle > 8; }, run: () => sneeze(Customer.cur) },
-    leave: { cd: 30, ok: () => { const c = Customer.cur; return c && c.state === 'seated' && (c.cutCount > 26 || (W.idle > 20 && c.time > 75)) && c.time > 35 && Customer.queue.length > 0 && !mirrorState; }, run: () => mirrorMoment(Customer.cur, true) },
+    leave: { cd: 30, ok: () => { const c = Customer.cur; return c && c.state === 'seated' && W.idle > 3 && !SC.held && (c.cutCount > 26 || (W.idle > 20 && c.time > 75)) && c.time > 35 && Customer.queue.length > 0 && !mirrorState; }, run: () => mirrorMoment(Customer.cur, true) },
     rainbow: { cd: 40, ok: () => W.rainRecent > 0.6 && W.night < 0.4 && rainbowT <= 0, run: startRainbow },
   };
   const kites = []; Town.kiteCount = 0; let birdNest = null;

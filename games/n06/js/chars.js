@@ -159,7 +159,7 @@
         let x = tf.ax, y = tf.ay, prevD = 0;
         for (let k = 0; k < n; k++) {
           const j = n - 1 - k; const D = Math.max(0.2, (tf.L - j)) * sp; const u = D / sp;
-          const droop = bt * Math.pow(U.clamp((u - (tf.inner ? 1.6 : 2.0)) / 4.2, 0, 1), 1.25) * heavy;
+          const droop = bt * Math.min(1, Math.pow(U.clamp((u - (tf.inner ? 1.6 : 2.0)) / 4.2, 0, 1), 1.25) * heavy);
           const curl = tf.curl * 0.42 * Math.sin(u * 1.9 + tf.cph) * (1 - tf.sleek * 0.8);
           const sway = Math.sin(t * 1.6 + tf.cph + u * 0.5) * windSway * Math.min(1, u / 3);
           const a = a0 + droop + curl + sway + (this.key === 'kaminari' ? (k % 2 ? 0.35 : -0.35) * (1 - tf.sleek) : 0);
