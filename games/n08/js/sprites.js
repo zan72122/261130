@@ -180,9 +180,13 @@
     }
     // body
     const by = F.pose === 'jump' ? -26 : -22;
-    ctx.fillStyle = K(P.body); ctx.strokeStyle = K(P.line, 0.75); ctx.lineWidth = lw;
-    ellipse(ctx, 0, by, 22, F.pose === 'jump' ? 26 : 21); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = K(P.belly, 0.95); ellipse(ctx, 0, by + 6, 14, 13); ctx.fill();
+    ctx.fillStyle = K(P.body); ctx.strokeStyle = K(P.line, 0.55); ctx.lineWidth = lw;
+    ellipse(ctx, 0, by, 22, F.pose === 'jump' ? 26 : 21); ctx.fill();
+    shadeBall(ctx, 0, by, 22, F.pose === 'jump' ? 26 : 21, P);
+    ellipse(ctx, 0, by, 22, F.pose === 'jump' ? 26 : 21); ctx.stroke();
+    ctx.fillStyle = K(P.belly, 0.92); ellipse(ctx, 0, by + 6, 14, 13); ctx.fill();
+    ctx.fillStyle = K(P.spot, 0.5);
+    ellipse(ctx, -17, by - 8, 2.6, 2); ctx.fill(); ellipse(ctx, 18, by + 6, 2.2, 1.8); ctx.fill(); ellipse(ctx, -12, by - 15, 1.8, 1.4); ctx.fill();
     // throat sac
     if (F.sac > 0.02) {
       ctx.fillStyle = K('#f4efc8', 0.95); ctx.strokeStyle = K(P.line, 0.4); ctx.lineWidth = 1.2;
@@ -191,15 +195,19 @@
     }
     // head
     const hy = -40 + (F.headBob || 0);
-    ctx.fillStyle = K(P.body); ctx.strokeStyle = K(P.line, 0.75);
-    ellipse(ctx, 0, hy, 25 + (F.puff || 0) * 4, 16 + (F.puff || 0) * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = K(P.body); ctx.strokeStyle = K(P.line, 0.55);
+    ellipse(ctx, 0, hy, 25 + (F.puff || 0) * 4, 16 + (F.puff || 0) * 2); ctx.fill();
+    shadeBall(ctx, 0, hy, 25 + (F.puff || 0) * 4, 16 + (F.puff || 0) * 2, P);
+    ellipse(ctx, 0, hy, 25 + (F.puff || 0) * 4, 16 + (F.puff || 0) * 2); ctx.stroke();
     // spots
     ctx.fillStyle = K(P.spot, 0.55);
     ellipse(ctx, -9, hy - 4, 3.2, 2.4); ctx.fill(); ellipse(ctx, 8, hy - 7, 2.6, 2); ctx.fill(); ellipse(ctx, 13, by - 4, 3, 2.2); ctx.fill(); ellipse(ctx, -14, by + 2, 2.6, 2); ctx.fill();
     // eye bumps
     for (const sd of [-1, 1]) {
-      ctx.fillStyle = K(P.body); ctx.strokeStyle = K(P.line, 0.75);
-      ellipse(ctx, sd * 12, hy - 12, 10, 10); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = K(P.body); ctx.strokeStyle = K(P.line, 0.55);
+      ellipse(ctx, sd * 12, hy - 12, 10, 10); ctx.fill();
+      ctx.fillStyle = K('#fffbe6', 0.22); ellipse(ctx, sd * 12 - 3, hy - 16, 5, 3.5); ctx.fill();
+      ellipse(ctx, sd * 12, hy - 12, 10, 10); ctx.stroke();
     }
     drawEyes(ctx, F, hy, P);
     // cheeks
@@ -217,6 +225,11 @@
     if (F.sweat > 0.02) { ctx.fillStyle = K('#a6d4f2', 0.85 * F.sweat); ctx.beginPath(); ctx.moveTo(22, hy - 22); ctx.quadraticCurveTo(17, hy - 13, 21, hy - 11); ctx.quadraticCurveTo(26, hy - 13, 22, hy - 22); ctx.fill(); }
     ctx.restore();
   };
+  function shadeBall(ctx, x, y, rx, ry, P) {
+    const g = ctx.createRadialGradient(x - rx * 0.35, y - ry * 0.4, 1, x, y, Math.max(rx, ry) * 1.05);
+    g.addColorStop(0, K('#fffbe6', 0.28)); g.addColorStop(0.45, K('#fffbe6', 0)); g.addColorStop(0.8, K(P.dark, 0.12)); g.addColorStop(1, K(P.dark, 0.45));
+    ctx.fillStyle = g; ellipse(ctx, x, y, rx, ry); ctx.fill();
+  }
   function drawEyes(ctx, F, hy, P) {
     const t = F.eyeType || 'normal', open = F.eye === undefined ? 1 : F.eye;
     for (const sd of [-1, 1]) {
