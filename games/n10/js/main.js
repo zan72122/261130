@@ -150,18 +150,22 @@
     const BB = G.bubbles, C = G.chars, T = G.town, Wd = G.world, B = G.bub, A = G.audio;
     const done = (what) => { G.lastTap = { what, x, y, t: G.t }; G.outcome('tap:' + what); lookAt(x, y); return what; };
     // a friend bubble: it bursts and lets its treasure fall
-    const comp = BB.compAt(x, y, 12);
-    if (comp) { BB.releaseComp(comp, 'tap'); return done('comp'); }
-    // a floating little bubble: it bursts (droplets fall, a ring lingers)
-    const fr = BB.freeAt(x, y, 16);
+    // a floating little bubble: it always bursts right there (spray, ring, glitter, a puddle below)
+    const fr = BB.freeAt(x, y, 30);
     if (fr) { BB.popFree(fr, 'tap'); return done('free'); }
+    // the girl inside the bubble comes next: friends or a kite passing in front don't steal her taps
+    if (C.riderHit(x, y)) { C.tapRider(); return done('rider'); }
+    const comp = BB.compAt(x, y, 22);
+    if (comp) { BB.releaseComp(comp, 'tap'); return done('comp'); }
+    const crt = C.creatureAt(x, y);
+    if (crt) { C.tapCreature(crt); return done(crt.kind); }
     const it = Wd.itemAt(x, y, 18);
     if (it) {
       if (!BB.giveToComps(it.kind, it.x, it.y)) { const c = BB.newComp(it.x, it.y, [it.kind]); BB.addComp(c); }
       it.dead = true;
       return done('item');
     }
-    const be = BB.berryAt(x, y, 14);
+    const be = BB.berryAt(x, y, 22);
     if (be) { BB.pickBerry(be.c, be.b, false); return done('berry'); }
     if (C.kiteAt(x, y)) {
       if (C.kiteReturn('tap')) return done('kite');
@@ -170,6 +174,7 @@
     // people in the town (drawn on top, so they win over the big bubble)
     const res = C.residentNear(x, y, 36);
     if (res) { C.tapResident(res); return done(res.isKid ? 'kid' : 'resident'); }
+    if (Wd.fountainHit(x, y)) { Wd.tapFountain(); return done('fountain'); }
     if (C.cat && U.dist(x, y, C.cat.x, C.cat.y - 10) < 28) {
       const cat = C.cat;
       cat.pets = (cat.petT && G.t - cat.petT < 8) ? cat.pets + 1 : 1; cat.petT = G.t;
@@ -178,19 +183,16 @@
       else C.catReact(cat.pets >= 3 ? 'joy' : 'love', 2.5);
       return done('cat');
     }
-    // the girl inside the bubble
-    if (C.riderHit(x, y)) { C.tapRider(); return done('rider'); }
     for (const b of C.birds) {
       if (b.state === 'perch' && U.dist(x, y, b.x, b.y - 8) < 24) { C.scareBirds(1); return done('bird'); }
     }
     // the soap film of the big bubble
     if (U.dist(x, y, B.x, B.y) < B.r && B.state !== 'pop') {
       const lx = (x - B.x) / B.r, ly = (y - B.y) / B.r;
-      if (B.thick < 0.3 || B.state === 'inflate' && false) { BB.popMain(lx, ly); C.riderEmo('surprise', 1.4, 5); return done('bubblePop'); }
       BB.impulse(B, Math.atan2(ly, lx), 0.34);
       BB.addDye(lx, ly);
       BB.addVortex(lx, ly, (Math.random() < 0.5 ? -1 : 1) * U.rand(2.2, 3.2), 0.36);
-      B.thick -= 0.04;   // every poke thins the film a little: it gets more colourful... and more fragile
+      B.thick = Math.max(0.3, B.thick - 0.02);   // a poke thins the film a little (more colourful) but never breaks it
       B.vx += -lx * 40; B.vy += -ly * 40;
       B.tapTimes.push(G.t);
       A.play('boing', { v: 0.6 });
@@ -254,6 +256,7 @@
       if (near && near.s < T.scaleAt(near.y) * 2.6) { near.s *= 1.35; near.grow = 0.5; G.outcome('ground:bigger'); }
       else if (near) { T.plants.push({ x: near.x, y: near.y, s: T.scaleAt(near.y) * 1.3, type: U.pick(['blossom', 'tree', 'glowflower']), grow: 0, growT: 3, kind: near.kind }); G.outcome('ground:tree'); }
       else T.addFlower(x, y, null, T.scaleAt(y) * 1.6);
+      if (y > 790) Wd.townRipple(x, y);
       for (let i = 0; i < 6; i++) G.fx.spark(x, y - 6, [1, 0.95, 0.8]);
       G.fx.ring(x, y, 20, [1, 1, 0.85]);
       A.play('grow', { v: 0.5 });
@@ -314,7 +317,7 @@
   let perfAcc = 0, perfN = 0, perfT = 0, goodT = 0;
   function update(dt) {
     G.t += dt; G.playT += dt; G.idleT += dt; G.dt = dt;
-    G.addVivid(dt * 0.0016);
+    G.addVivid(dt * 0.0005);   // most growth comes from taps now
     G.world.update(dt);
     G.sky.update(dt);
     G.bubbles.update(dt);
@@ -340,7 +343,7 @@
     G.bubbles.drawContents();
     G.bubbles.drawFilms();
     G.bubbles.drawMain();
-    G.world.drawItems(); G.world.drawPayloads(); G.world.drawRemnants(); G.fx.draw(); R.flushSprites();
+    G.world.drawItems(); G.world.drawPayloads(); G.world.drawRemnants(); G.world.drawProg(); G.fx.draw(); R.flushSprites();
     // 2D overlay: characters
     const sx = fxc.width / G.W, sy = fxc.height / G.H;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -354,6 +357,7 @@
     C.drawCat(ctx);
     for (const cl of G.sky.clouds) if (cl.face) C.drawCloudFace(ctx, cl);
     C.drawBirds(ctx);
+    C.drawCreatures(ctx);
     C.drawCompFaces(ctx);
     C.drawHint(ctx);
   }
