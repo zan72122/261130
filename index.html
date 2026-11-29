@@ -1,16 +1,37 @@
 <!DOCTYPE html>
-<html>
+<html lang="ja">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<title>きょうのゲーム（2026-11-30）</title>
 <style>
-  body { margin:0; background:#1b1035; }
+  body { margin:0; background:#1b1035; font-family:sans-serif; color:#fff; }
+  h1 { font-size:20px; text-align:center; margin:16px 8px 4px; }
+  p.note { text-align:center; color:#cbb8ff; font-size:13px; margin:0 8px 10px; }
   .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); gap:10px; padding:10px; }
   .grid a { display:block; border-radius:18px; overflow:hidden; }
   .grid img { width:100%; height:100%; object-fit:cover; display:block; aspect-ratio:4/3; }
+  .new { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:10px; padding:10px; }
+  .new a { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px;
+           background:#2c1c5e; border-radius:18px; padding:22px 8px; text-decoration:none; color:#fff; }
+  .new .emoji { font-size:52px; line-height:1; }
+  .new .name { font-size:15px; }
 </style>
 </head>
 <body>
+<h1>あたらしいゲーム（勝ちパターン8本）</h1>
+<p class="note">タップするとあそべます</p>
+<div class="new">
+  <a href="games/hana/"><span class="emoji">🌸</span><span class="name">花タワー</span></a>
+  <a href="games/awa/"><span class="emoji">🫧</span><span class="name">泡モコおふろ</span></a>
+  <a href="games/densha/"><span class="emoji">🚃</span><span class="name">連結電車</span></a>
+  <a href="games/sakana/"><span class="emoji">🐟</span><span class="name">魚の大群ぐるぐる</span></a>
+  <a href="games/fuusen/"><span class="emoji">🎈</span><span class="name">風船ブーケで空へ</span></a>
+  <a href="games/niji/"><span class="emoji">🌈</span><span class="name">虹の橋、何重にも</span></a>
+  <a href="games/muffler/"><span class="emoji">🦒</span><span class="name">キリンのマフラーぐるぐる</span></a>
+  <a href="games/hotaru/"><span class="emoji">🌳</span><span class="name">ホタルの木</span></a>
+</div>
+<h1>これまでのゲーム</h1>
 <div class="grid" id="grid"><a href="games/n01/"><img src="assets/n01.jpg" alt=""></a><a href="games/n02/"><img src="assets/n02.jpg" alt=""></a><a href="games/n04/"><img src="assets/n04.jpg" alt=""></a><a href="games/n06/"><img src="assets/n06.jpg" alt=""></a><a href="games/n08/"><img src="assets/n08.jpg" alt=""></a><a href="games/n10/"><img src="assets/n10.jpg" alt=""></a><a href="games/n11/"><img src="assets/n11.jpg" alt=""></a><a href="games/n12/"><img src="assets/n12.jpg" alt=""></a></div>
 </body>
 </html>
