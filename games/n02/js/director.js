@@ -305,7 +305,26 @@
     if (ok) { D.log.push([Math.round(G.simTime()), name]); recent.push(name); if (recent.length > 5) recent.shift(); }
     return ok;
   }
+  // half of the happenings are the residents building the mountain up toward its full glory
+  let evCount = 0, buildIdx = 0;
+  function buildNeeds() {
+    const I = G.Items;
+    const need = [];
+    if (I.ladders.length < 4) need.push('ladderBuild');
+    if (I.creams.filter((d) => d.v > 0.8).length < 14) need.push('creamTop');
+    if (I.spoons.length < 10) need.push('spoonPlant');
+    if (G.Tools.unlocked.cherry && I.cherries.filter((c) => c.mode === 'pud').length < 10) need.push('cherryPlant');
+    return need;
+  }
   function pickEvent() {
+    evCount++;
+    if (evCount % 2 === 0) {
+      const need = buildNeeds();
+      for (let k = 0; k < need.length; k++) {
+        const n = need[(buildIdx + k) % need.length];
+        if (runEvent(n)) { buildIdx++; return; }
+      }
+    }
     let tot = 0;
     const opts = POOL.filter(([n]) => !recent.includes(n));
     opts.forEach((o) => (tot += o[1]));

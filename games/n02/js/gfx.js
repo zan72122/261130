@@ -116,8 +116,8 @@ void main(){
 
   const CARAMEL_FN = `
 vec3 caramelShade(vec3 N, vec3 V, float thick, float milk, vec3 base){
-  vec3 thin = vec3(0.92,0.56,0.24);
-  vec3 deep = vec3(0.74,0.33,0.07);
+  vec3 thin = vec3(0.88,0.53,0.22);
+  vec3 deep = vec3(0.72,0.36,0.1);
   vec3 cc = mix(thin, deep, smoothstep(0.15,1.1,thick));
   cc = mix(cc, vec3(0.95,0.80,0.6), milk*0.6);
   float ndl = dot(N,uKeyDir);
@@ -237,8 +237,8 @@ void main(){
   vec3 Nc = normalize(N - T*gx*0.9*(0.7+0.5/rr) - B*gy*1.1);
   // body (custard soaked by caramel)
   vec3 custard = vec3(0.97,0.80,0.50);
-  vec3 tan = vec3(0.88,0.58,0.30);
-  vec3 soaked = vec3(0.83,0.5,0.22);
+  vec3 tan = vec3(0.9,0.65,0.42);
+  vec3 soaked = vec3(0.85,0.56,0.31);
   float dent = texture(uGeo, vUV).r*0.425;
   float lip = texture(uGeo, vUV).g*0.1;
   vec3 body = mix(custard, tan, 0.55 + 0.45*smoothstep(0.0,0.5,S));

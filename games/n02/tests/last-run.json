@@ -13,11 +13,11 @@
   "name": "tap pudding -> jiggle now; dimple, fresh drips and fallen pieces remain 3s later",
   "pass": true,
   "detail": {
-   "energy": 2.39,
+   "energy": 2.52,
    "dripsStarted": 8,
    "dimple": [
     0,
-    0.215
+    0.209
    ],
    "piecesOnPlate": [
     0,
@@ -31,7 +31,7 @@
   "detail": {
    "dent": [
     0,
-    0.82
+    0.817
    ]
   }
  },
@@ -43,7 +43,7 @@
     0.2,
     4.4
    ],
-   "maxDent": 0.087,
+   "maxDent": 0.088,
    "spoons": [
     1,
     2
@@ -89,12 +89,12 @@
   "pass": true,
   "detail": {
    "caramel": [
-    196.4,
-    310.7
+    131.2,
+    257.5
    ],
    "stain": [
-    188.87,
-    209.69
+    147.96,
+    163.16
    ]
   }
  },
@@ -103,13 +103,13 @@
   "pass": true,
   "detail": {
    "from": [
-    415,
-    279,
+    425,
+    436,
     "pud"
    ],
    "to": [
-    768,
-    390,
+    707,
+    360,
     "pud"
    ]
   }
@@ -158,7 +158,7 @@
    ],
    "sprinkles": [
     0,
-    42
+    45
    ]
   }
  },
@@ -166,53 +166,49 @@
   "name": "35s without input: screen keeps changing (every 5 s interval differs)",
   "pass": true,
   "detail": {
-   "wallSeconds": 101,
-   "gameSeconds": 38,
-   "eventsDuringIdle": 4,
+   "wallSeconds": 92,
+   "gameSeconds": 36.6,
+   "eventsDuringIdle": 3,
    "diffs": [
     {
-     "meanAbs": 7.92,
-     "changedPct": 28.81
+     "meanAbs": 7.87,
+     "changedPct": 27.19
     },
     {
-     "meanAbs": 5.22,
-     "changedPct": 12.12
+     "meanAbs": 4.65,
+     "changedPct": 10.25
     },
     {
-     "meanAbs": 4.44,
-     "changedPct": 10.13
+     "meanAbs": 4.03,
+     "changedPct": 9.68
     },
     {
-     "meanAbs": 4.29,
-     "changedPct": 10.53
+     "meanAbs": 4.66,
+     "changedPct": 9.48
     },
     {
-     "meanAbs": 4.25,
-     "changedPct": 11.12
+     "meanAbs": 5.58,
+     "changedPct": 12.01
     },
     {
-     "meanAbs": 3.56,
-     "changedPct": 8.74
+     "meanAbs": 5.8,
+     "changedPct": 12.84
     },
     {
-     "meanAbs": 5.19,
-     "changedPct": 12.45
+     "meanAbs": 5.51,
+     "changedPct": 11.22
     },
     {
-     "meanAbs": 4.72,
-     "changedPct": 11.25
+     "meanAbs": 5.56,
+     "changedPct": 13.12
     },
     {
-     "meanAbs": 4.89,
-     "changedPct": 11.15
+     "meanAbs": 5.76,
+     "changedPct": 13.15
     },
     {
-     "meanAbs": 5.44,
-     "changedPct": 13.13
-    },
-    {
-     "meanAbs": 4.25,
-     "changedPct": 9.05
+     "meanAbs": 5.06,
+     "changedPct": 10.51
     }
    ],
    "recentEvents": [
@@ -221,15 +217,15 @@
      "newResident"
     ],
     [
-     73,
-     "bubbles"
+     63,
+     "creamTop"
     ],
     [
-     91,
-     "kettle"
+     82,
+     "argument"
     ],
     [
-     110,
+     98,
      "spoonPlant"
     ],
     [
@@ -237,8 +233,8 @@
      "newResident"
     ],
     [
-     123,
-     "cherryRoll"
+     120,
+     "butterfly"
     ]
    ]
   }
@@ -248,7 +244,7 @@
   "pass": true,
   "detail": {
    "taps": 4,
-   "energy": 0.6274852286392825
+   "energy": 2.2064232623469184
   }
  },
  {

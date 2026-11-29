@@ -87,6 +87,7 @@
     const w = [0, 0, 0];
     for (const c of G.Items.cherries) {
       if (c.mode !== 'pud' && c.mode !== 'cream' && c.mode !== 'plate') continue;
+      if (c.mode === 'pud' && G.surfScreen(c.u, c.v, 0, [0, 0, 0, 0])[3] < 0.1) continue;
       G.Items.cherryWorld(c, w);
       const p = G.project(w[0], w[1], w[2], pr);
       if (Math.hypot(x - p[0], y - p[1]) < 16 * U) return c;
