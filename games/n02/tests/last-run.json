@@ -1,0 +1,259 @@
+[
+ {
+  "name": "loads with WebGL2 and animates",
+  "pass": true,
+  "detail": {
+   "frames": [
+    24,
+    32
+   ]
+  }
+ },
+ {
+  "name": "tap pudding -> jiggle now; dimple, fresh drips and fallen pieces remain 3s later",
+  "pass": true,
+  "detail": {
+   "energy": 2.39,
+   "dripsStarted": 8,
+   "dimple": [
+    0,
+    0.215
+   ],
+   "piecesOnPlate": [
+    0,
+    1
+   ]
+  }
+ },
+ {
+  "name": "stroke pudding -> groove persists 3s",
+  "pass": true,
+  "detail": {
+   "dent": [
+    0,
+    0.82
+   ]
+  }
+ },
+ {
+  "name": "spoon drag -> hollow scooped + spoon stuck, persists 3s",
+  "pass": true,
+  "detail": {
+   "removed": [
+    0.2,
+    4.4
+   ],
+   "maxDent": 0.087,
+   "spoons": [
+    1,
+    2
+   ]
+  }
+ },
+ {
+  "name": "spoon -> mould -> small pudding lined up at the edge, persists",
+  "pass": true,
+  "detail": {
+   "small": [
+    0,
+    1
+   ],
+   "first": {
+    "shape": "classic",
+    "x": 273
+   }
+  }
+ },
+ {
+  "name": "cherry dropped on pudding stays 3s",
+  "pass": true,
+  "detail": {
+   "cherriesOnPudding": [
+    5,
+    6
+   ]
+  }
+ },
+ {
+  "name": "cream piped onto pudding stays 3s",
+  "pass": true,
+  "detail": {
+   "creams": [
+    7,
+    22
+   ]
+  }
+ },
+ {
+  "name": "caramel poured -> flows, stays and soaks in (3s later)",
+  "pass": true,
+  "detail": {
+   "caramel": [
+    196.4,
+    310.7
+   ],
+   "stain": [
+    188.87,
+    209.69
+   ]
+  }
+ },
+ {
+  "name": "resident carried to a new place, still there 3s later",
+  "pass": true,
+  "detail": {
+   "from": [
+    415,
+    279,
+    "pud"
+   ],
+   "to": [
+    768,
+    390,
+    "pud"
+   ]
+  }
+ },
+ {
+  "name": "poking a resident -> visible feelings (joy -> anger), mood remembered",
+  "pass": true,
+  "detail": {
+   "emotions": [
+    "surprised",
+    "surprised",
+    "laugh",
+    "laugh",
+    "angry"
+   ],
+   "annoyAfter3s": 2
+  }
+ },
+ {
+  "name": "tap mould -> new shape persists",
+  "pass": true,
+  "detail": {
+   "shape": [
+    0,
+    1
+   ]
+  }
+ },
+ {
+  "name": "tap small pudding -> star sticker persists",
+  "pass": true,
+  "detail": {
+   "stars": [
+    0,
+    1
+   ]
+  }
+ },
+ {
+  "name": "tap curtain/shelf -> curtain stays changed, sprinkles stay on pudding",
+  "pass": true,
+  "detail": {
+   "curtain": [
+    1,
+    0
+   ],
+   "sprinkles": [
+    0,
+    42
+   ]
+  }
+ },
+ {
+  "name": "35s without input: screen keeps changing (every 5 s interval differs)",
+  "pass": true,
+  "detail": {
+   "wallSeconds": 101,
+   "gameSeconds": 38,
+   "eventsDuringIdle": 4,
+   "diffs": [
+    {
+     "meanAbs": 7.92,
+     "changedPct": 28.81
+    },
+    {
+     "meanAbs": 5.22,
+     "changedPct": 12.12
+    },
+    {
+     "meanAbs": 4.44,
+     "changedPct": 10.13
+    },
+    {
+     "meanAbs": 4.29,
+     "changedPct": 10.53
+    },
+    {
+     "meanAbs": 4.25,
+     "changedPct": 11.12
+    },
+    {
+     "meanAbs": 3.56,
+     "changedPct": 8.74
+    },
+    {
+     "meanAbs": 5.19,
+     "changedPct": 12.45
+    },
+    {
+     "meanAbs": 4.72,
+     "changedPct": 11.25
+    },
+    {
+     "meanAbs": 4.89,
+     "changedPct": 11.15
+    },
+    {
+     "meanAbs": 5.44,
+     "changedPct": 13.13
+    },
+    {
+     "meanAbs": 4.25,
+     "changedPct": 9.05
+    }
+   ],
+   "recentEvents": [
+    [
+     62,
+     "newResident"
+    ],
+    [
+     73,
+     "bubbles"
+    ],
+    [
+     91,
+     "kettle"
+    ],
+    [
+     110,
+     "spoonPlant"
+    ],
+    [
+     110,
+     "newResident"
+    ],
+    [
+     123,
+     "cherryRoll"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "responsive after idle (tap registers and jiggles)",
+  "pass": true,
+  "detail": {
+   "taps": 4,
+   "energy": 0.6274852286392825
+  }
+ },
+ {
+  "name": "no JavaScript errors",
+  "pass": true,
+  "detail": []
+ }
+]

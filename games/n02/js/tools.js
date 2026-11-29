@@ -19,11 +19,16 @@
   T.layout = function (w, h) {
     W = w; H = h; U = G.view.unit;
     const P = T.props;
-    P.cherry = { x: 78 * U, y: h - 62 * U, r: 46 * U, k: 'cherry' };
-    P.cream = { x: 178 * U, y: h - 54 * U, r: 42 * U, k: 'cream' };
-    P.spoon = { x: w - 70 * U, y: h - 76 * U, r: 48 * U, k: 'spoon' };
-    P.pitcher = { x: w - 172 * U, y: h - 58 * U, r: 44 * U, k: 'pitcher' };
-    P.mold = { x: w - 300 * U, y: h - 36 * U, r: 58 * U, k: 'mold' };
+    const place = (k, x, y, r) => {
+      const old = P[k] || {};
+      P[k] = Object.assign(old, { x, y, r, k });
+      if (old.appear === undefined) old.appear = T.unlocked[k] ? 1 : 0;
+    };
+    place('cherry', 78 * U, h - 62 * U, 46 * U);
+    place('cream', 178 * U, h - 54 * U, 42 * U);
+    place('spoon', w - 70 * U, h - 76 * U, 48 * U);
+    place('pitcher', w - 172 * U, h - 58 * U, 44 * U);
+    place('mold', w - 300 * U, h - 36 * U, 58 * U);
     // small pudding slots along the bottom edge
     T.slots = [];
     const x0 = 272 * U, x1 = w - 390 * U;
@@ -37,6 +42,7 @@
       T.backSlots.push({ x: s[0], y: s[1] });
     });
     T.small.forEach((sp, i) => { const s = T.slots[Math.min(i, T.slots.length - 1)]; sp.tx = s.x; sp.ty = s.y; });
+    T.shelf.forEach((sp, i) => { const s = T.backSlots[Math.min(i, T.backSlots.length - 1)]; sp.tx = s.x; sp.ty = s.y; });
   };
   T.init = function (w, h) {
     T.layout(w, h);
