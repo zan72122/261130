@@ -23,7 +23,7 @@
     P.cream = { x: 178 * U, y: h - 54 * U, r: 42 * U, k: 'cream' };
     P.spoon = { x: w - 70 * U, y: h - 76 * U, r: 48 * U, k: 'spoon' };
     P.pitcher = { x: w - 172 * U, y: h - 58 * U, r: 44 * U, k: 'pitcher' };
-    P.mold = { x: w - 300 * U, y: h - 40 * U, r: 50 * U, k: 'mold' };
+    P.mold = { x: w - 300 * U, y: h - 36 * U, r: 58 * U, k: 'mold' };
     // small pudding slots along the bottom edge
     T.slots = [];
     const x0 = 272 * U, x1 = w - 390 * U;
@@ -71,7 +71,7 @@
   }
   function hitMold(x, y) {
     const p = T.props.mold;
-    return Math.hypot(x - p.x, y - (p.y - 16 * U)) < 52 * U;
+    return Math.hypot(x - p.x, y - (p.y - 20 * U)) < 60 * U;
   }
   function hitStuckSpoon(x, y) {
     for (const s of G.Items.spoons) if (s.sx !== undefined && Math.hypot(x - s.sx, y - s.sy) < 22 * U) return s;
@@ -422,7 +422,7 @@
     if (mv < 0.5) return;
     const want = Math.min(0.5, mv / U * 0.03);
     const r = G.pud.scoop(pk.u, pk.v, want);
-    const gotN = Math.min(1 - d.load, r.amt * 0.4);
+    const gotN = Math.min(1 - d.load, r.amt * 0.25);
     if (gotN > 0.0005) {
       const w = gotN / Math.max(0.001, d.load + gotN);
       d.stain = M.lerp(d.stain, r.stain, w);
@@ -946,7 +946,7 @@
   };
   function drawMold(ctx, t) {
     const p = T.props.mold, m = T.mold;
-    const s = U * 1.05;
+    const s = U * 1.3;
     const sh = T.SHAPES[m.shape];
     ctx.save();
     ctx.translate(p.x, p.y);
@@ -1064,7 +1064,7 @@
     for (const d of G.pointersDrag ? G.pointersDrag() : []) {
       const a = 0.45 + 0.35 * Math.sin(t * 7);
       const ring = (x, y, r) => { ctx.strokeStyle = `rgba(255,244,190,${a})`; ctx.lineWidth = 4 * U; ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.stroke(); };
-      if (d.k === 'spoon' && d.load > 0.3) ring(T.props.mold.x, T.props.mold.y - 18 * U, 54 * U);
+      if (d.k === 'spoon' && d.load > 0.3) ring(T.props.mold.x, T.props.mold.y - 22 * U, 64 * U);
       if (d.k === 'cherry' || d.k === 'cream' || d.k === 'pitcher' || (d.k === 'spoon' && d.load > 0.3)) {
         const want = d.k === 'pitcher' ? 'caramel' : d.k === 'spoon' ? 'scoop' : d.k;
         for (const c of G.Chars.list) if (c.wish && c.wish.type === want && c.vis > 0.5) ring(c.sx, c.sy - 22 * U * c.k, 30 * U * c.k);

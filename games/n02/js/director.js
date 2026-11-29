@@ -173,7 +173,7 @@
   };
   EV.creamTop = () => {
     const top = G.Items.creams.filter((d) => d.v > 0.8).length;
-    if (top > 9) return false;
+    if (top > 16) return false;
     const c = idleChars()[0];
     if (!c) return false;
     claim(c);
@@ -184,7 +184,10 @@
       cc.carry = null;
       const st = G.Items.stackAt(u, v);
       const d = G.Items.addCream(u, v, 0.2 + Math.random() * 0.06, Math.min(0.6, st.stack));
-      if (Math.random() < 0.6) { const ch = G.Items.addCherry('cream', { cream: d, ox: (Math.random() - 0.5) * 0.06, oz: 0.05 }); }
+      // a second puff next to it makes the crown grow faster
+      const u2 = M.wrap01(u + (Math.random() < 0.5 ? -1 : 1) * (0.04 + Math.random() * 0.03)), v2 = Math.max(0.8, v - 0.03);
+      G.Items.addCream(u2, v2, 0.18 + Math.random() * 0.05, Math.min(0.5, G.Items.stackAt(u2, v2).stack));
+      if (Math.random() < 0.75) { const ch = G.Items.addCherry('cream', { cream: d, ox: (Math.random() - 0.5) * 0.06, oz: 0.05 }); }
       G.Chars.feel(cc, 'proud', 1.8);
       if (G.Audio) G.Audio.cream();
     } };
@@ -287,7 +290,7 @@
 
   const POOL = [
     ['caramelSurge', 3], ['bird', 2], ['butterfly', 2], ['rain', 1.2], ['kettle', 1.2], ['hiccup', 1.5], ['bubbles', 1.5],
-    ['ladderBuild', 2.5], ['spoonPlant', 1.8], ['creamTop', 2.6], ['cherryPlant', 1.6], ['cherryRoll', 1.2], ['nap', 1], ['argument', 1], ['hatWind', 1], ['petals', 1.2], ['sparkleRun', 1], ['dance', 1.2], ['treasure', 1.5],
+    ['ladderBuild', 2.5], ['spoonPlant', 2.6], ['creamTop', 4.2], ['cherryPlant', 2.6], ['cherryRoll', 1.2], ['nap', 1], ['argument', 1], ['hatWind', 1], ['petals', 1.2], ['sparkleRun', 1], ['dance', 1.2], ['treasure', 1.5],
   ];
   let recent = [];
   const COOL = { rain: 150, hatWind: 90, argument: 80, treasure: 40, dance: 50, kettle: 60 };

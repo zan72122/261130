@@ -83,9 +83,10 @@ fs.mkdirSync(OUT, { recursive: true });
     const P = await E(() => G.Tools.props.spoon);
     const r0 = await E(() => ({ removed: G.pud.removed, spoons: G.Items.spoons.length }));
     const s = await E(() => G.surfScreen(0.05, 0.45, 0, [0, 0, 0, 0]));
+    const rel = await E(() => G.surfScreen(0.94, 0.5, 0, [0, 0, 0, 0]));
     const zig = [];
     for (let k = 0; k < 10; k++) zig.push([s[0] + (k % 2) * 30, s[1] + 26 + k * 2]);
-    await drag([[P.x, P.y - 30]].concat(zig).concat([[s[0] - 80, s[1] - 40 + 26]]), 6, 25);
+    await drag([[P.x, P.y - 30]].concat(zig).concat([[rel[0], rel[1] + 26]]), 6, 25);
     await wait(3000);
     const r1 = await E(() => ({ removed: G.pud.removed, spoons: G.Items.spoons.length, maxD: Math.max(...G.pud.D) }));
     await shot('03_scoop_after3s');
@@ -151,7 +152,7 @@ fs.mkdirSync(OUT, { recursive: true });
   // ---- T8 carry a resident somewhere else ----
   {
     const c = await E(() => { const c = G.Chars.list.find((c) => c.loc.m === 'plate' || c.loc.m === 'pud'); c.plan = []; c.act = null; return { id: c.id, x: c.sx, y: c.sy, m: c.loc.m }; });
-    const dest = await E(() => G.surfScreen(0.02, 0.62, 0, [0, 0, 0, 0]));
+    const dest = await E((x) => G.surfScreen(x > G.view.W / 2 ? 0.9 : 0.1, 0.55, 0, [0, 0, 0, 0]), c.x);
     await drag([[c.x, c.y - 22], [c.x + 30, c.y - 80], [dest[0], dest[1] - 30]], 10, 40);
     await wait(3000);
     const c2 = await E((id) => { const c = G.Chars.list.find((x) => x.id === id); return { x: c.sx, y: c.sy, m: c.loc.m, emo: c.emo }; }, c.id);

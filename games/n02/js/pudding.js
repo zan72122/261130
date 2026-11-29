@@ -3,7 +3,7 @@
   'use strict';
   const G = window.G, M = G.M;
   const TAU = M.TAU;
-  const GU = 96, GV = 48; // geometry grid
+  const GU = 128, GV = 56; // geometry grid
   const LU = 192, LV = 96; // liquid grid (2x)
   const CSCALE = 2.4; // texture encode scale for caramel thickness
 
@@ -253,7 +253,7 @@
     // impulse at (u,v): strength ~ 0..1.5, dirX: screen side (-1..1)
     poke(u, v, strength, dirX) {
       const fu = M.wrap01(u) * GU, fv = v * (GV - 1);
-      const rad = 3.2;
+      const rad = 4.2;
       for (let j = Math.max(1, Math.floor(fv - rad)); j <= Math.min(GV - 2, Math.ceil(fv + rad)); j++)
         for (let di = -Math.ceil(rad); di <= Math.ceil(rad); di++) {
           const i = ((Math.round(fu) + di) % GU + GU) % GU;
@@ -271,9 +271,9 @@
     // gentle press (stroking), leaves a tiny permanent groove
     press(u, v, amt) {
       const fu = M.wrap01(u) * GU, fv = v * (GV - 1);
-      const rad = 2.2;
+      const rad = 2.9;
       for (let j = Math.max(1, Math.floor(fv - rad)); j <= Math.min(GV - 2, Math.ceil(fv + rad)); j++)
-        for (let di = -3; di <= 3; di++) {
+        for (let di = -4; di <= 4; di++) {
           const i = ((Math.round(fu) + di) % GU + GU) % GU;
           const dd = (di + Math.round(fu) - fu) ** 2 + (j - fv) ** 2;
           const w = Math.exp(-dd / (rad * rad * 0.5));
@@ -307,17 +307,17 @@
     // scoop: removes material; returns {amt, car, stain, cream}
     scoop(u, v, want) {
       const fu = M.wrap01(u) * GU, fv = M.clamp(v, 0.03, 0.97) * (GV - 1);
-      const rad = 2.3;
+      const rad = 3.0;
       let got = 0;
       const maxD = 0.42;
       for (let j = Math.max(1, Math.floor(fv - rad - 2)); j <= Math.min(GV - 2, Math.ceil(fv + rad + 2)); j++)
-        for (let di = -6; di <= 6; di++) {
+        for (let di = -8; di <= 8; di++) {
           const i = ((Math.round(fu) + di) % GU + GU) % GU;
           const dd = (di + Math.round(fu) - fu) ** 2 + (j - fv) ** 2;
           const w = Math.exp(-dd / (rad * rad * 0.45));
           const g = j * GU + i;
           const lim = maxD * Math.min(1, this.prR[j] / 1.2);
-          const add = Math.min(want * 0.12 * w, Math.max(0, lim - this.D[g]));
+          const add = Math.min(want * 0.2 * w, Math.max(0, lim - this.D[g]));
           this.D[g] += add;
           got += add;
           // material pushed aside forms a soft lip around the hollow
@@ -439,7 +439,7 @@
     }
     stepWave(h) {
       const W = this.W, V = this.Wv;
-      const c2 = 34, k = 9, damp = 2.6;
+      const c2 = 58, k = 9, damp = 2.6;
       for (let j = 1; j < GV - 1; j++) {
         const row = j * GU;
         for (let i = 0; i < GU; i++) {
@@ -603,7 +603,7 @@
         const c = C[L];
         if (c > 0.02) {
           const s = dt * 0.012 * Math.min(1, c) * (1 + 3 * CUT[L]);
-          S[L] = Math.min(1, S[L] + s);
+          S[L] = Math.min(0.85, S[L] + s);
           // soaks in and thins: old caramel turns into stain, fresh drips stay glossy
           C[L] = c - c * dt * (c > 0.5 ? 0.006 : 0.016) - s * 0.05;
         }
