@@ -238,7 +238,8 @@
     T.tex = G.texFromSource(cv, {});
 
     // pick resident houses (foreground)
-    const cands = T.houses.filter((h) => h.y > 872 && h.y < 992 && h.x > W * 0.06 && h.x < W * 0.95 && !h.church);
+    const occluded = (h) => T.houses.some((o) => o !== h && o.y > h.y + 2 && o.top && h.door.x > o.minX - 6 && h.door.x < o.maxX + 6 && h.door.y - h.door.h - 30 > o.minY);
+    const cands = T.houses.filter((h) => h.y > 872 && h.y < 992 && h.x > W * 0.06 && h.x < W * 0.95 && !h.church && !occluded(h));
     cands.sort((a, b2) => b2.s - a.s);
     for (const h of cands) {
       if (T.fg.length >= 7) break;

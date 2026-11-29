@@ -347,7 +347,7 @@
   };
 
   Wd.cloudGrow = function (cl) {
-    const n = 4;
+    const n = cl.puffs.length < 44 ? 4 : 0;
     for (let i = 0; i < n; i++) {
       const x = U.rand(-0.5, 0.5) * cl.w * 1.1, r = cl.h * U.rand(0.2, 0.32);
       cl.puffs.push({ ox: x, oy: U.rand(cl.top * 0.6, -r * 0.4), r, dx: 0, dy: 30, vx: 0, vy: -40, v: (Math.random() * 4) | 0, flip: 1, hn: U.rand(0.4, 1), ph: Math.random() * 6 });
@@ -359,9 +359,9 @@
   };
   Wd.newMiniCloud = function (x, y, opts) {
     const cushions = G.sky.cushions();
-    if (cushions.length > 9) {
+    if (cushions.length > 8) {
       // the oldest small cloud drifts away to make room
-      const old = cushions.find((c) => !c.face && c.mini);
+      const old = cushions.find((c) => !c.face && c.mini) || cushions.find((c) => !c.face && !c.vine);
       if (old) G.sky.clouds.splice(G.sky.clouds.indexOf(old), 1);
     }
     const c = G.sky.cushion(x, U.clamp(y, 140, 560), Math.random() * 99, Object.assign({ w: U.rand(120, 160), h: U.rand(60, 74), grow: 0, mini: true }, opts || {}));
@@ -621,6 +621,8 @@
   };
   Wd.spawnRainCloud = function () {
     if (G.sky.clouds.some((c) => c.face && c.face.base === 'sad')) return false;
+    const friends = G.sky.clouds.filter((c) => c.face);
+    if (friends.length >= 2) G.sky.clouds.splice(G.sky.clouds.indexOf(friends[0]), 1);
     const fromLeft = G.bub.x > G.W * 0.5;
     const c = G.sky.cushion(fromLeft ? -150 : G.W + 150, U.rand(200, 330), Math.random() * 99, { w: 190, h: 90, grow: 1 });
     c.face = { emo: 'sad', base: 'sad', emoT: 0, cheer: 0 };
