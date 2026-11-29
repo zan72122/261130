@@ -141,6 +141,7 @@ uniform vec2 uC; uniform float uR; uniform float uAA;
 uniform vec4 uW; uniform vec2 uW4;
 uniform float uTime, uThick, uIrid, uAlpha, uSeed, uPhase;
 uniform vec4 uV0, uV1, uV2;
+uniform vec4 uD0, uD1, uD2;
 uniform vec3 uPop;
 uniform vec4 uWater;
 uniform vec4 uGlow;
@@ -195,6 +196,8 @@ void main(){
   vec2 vc = vec2(0.16, -0.04);
   vec2 dv = p - vc;
   p = vc + rot((1.7 + 0.6*sin(t*0.045 + uSeed*3.0))*exp(-dot(dv,dv)*1.5))*dv;
+  vec2 e0 = p - uD0.xy, e1 = p - uD1.xy, e2 = p - uD2.xy;
+  float dye = uD0.w*exp(-dot(e0,e0)/(uD0.z*uD0.z + 0.001)) + uD1.w*exp(-dot(e1,e1)/(uD1.z*uD1.z + 0.001)) + uD2.w*exp(-dot(e2,e2)/(uD2.z*uD2.z + 0.001));
   vec2 o1 = vec2(t*0.011, -t*0.008) + uSeed;
   vec2 w1 = vec2(texture2D(uNoise, p*0.16 + o1).r, texture2D(uNoise, p*0.16 + o1 + 0.43).g) - 0.5;
   vec2 pw = p + w1*1.6;
@@ -205,7 +208,8 @@ void main(){
   float f2 = texture2D(uNoise, pw*0.62 + 0.5).b;
   float m = smoothstep(0.28, 0.72, texture2D(uNoise, pw*0.11 + vec2(0.7,0.1) + uSeed*0.1).g);
   float drain = mix(0.50, 1.45, clamp(q.y*0.5 + 0.5, 0.0, 1.0));
-  float dn = uThick * drain * (0.40 + 1.10*f + 0.12*f2);
+  m = max(m, min(1.0, dye*1.2));
+  float dn = max(0.06, uThick * drain * (0.40 + 1.10*f + 0.12*f2) * (1.0 - min(dye, 1.0)*0.55) + dye*0.10*sin(f*12.0));
   float dnm = 170.0 + 720.0*dn;
   float cosT = sqrt(1.0 - r2/(1.33*1.33));
   vec3 film = thinFilm(dnm*cosT);
@@ -214,7 +218,7 @@ void main(){
   vec3 n = vec3(q.x, -q.y, z);
   vec3 rd = vec3(2.0*z*n.x, 2.0*z*n.y, 2.0*z*z - 1.0);
   vec3 env = envCol(rd);
-  float irid = uIrid * mix(0.35, 1.0, m);
+  float irid = uIrid * mix(0.35, 1.0, m) * (1.0 + min(dye, 1.2)*0.55);
   float fil = 0.5 + 0.5*sin(f*19.0 + f2*4.0 + t*0.05);
   fil = fil*fil*fil;
   float veil = clamp(0.035 + F*0.78, 0.0, 1.0);
@@ -244,6 +248,7 @@ void main(){
     float men = exp(-sq((q.y - lvl)/0.03)) * uWater.z;
     col += vec3(1.0)*men*0.30; alpha += men*0.15;
   }
+  col += film * min(dye, 1.2) * 0.16 * uAlpha;
   if (uGlow.a > 0.0) col += uGlow.rgb * uGlow.a * (1.0 - r2*0.85) * 0.9;
   if (uPop.z > 0.0) {
     float hd = length(q - uPop.xy);
@@ -736,6 +741,12 @@ void main(){
       c.strokeStyle = 'rgba(90,60,60,0.6)'; c.lineWidth = 2;
       c.beginPath(); c.moveTo(0, -56); c.lineTo(0, 44); c.moveTo(-36, -6); c.lineTo(36, -6); c.stroke();
     });
+    add('thinring', () => {
+      c.lineWidth = 2.2; c.strokeStyle = 'rgba(255,255,255,1)';
+      c.beginPath(); c.arc(0, 0, 58, 0, Math.PI * 2); c.stroke();
+      c.lineWidth = 6; c.strokeStyle = 'rgba(255,255,255,0.22)';
+      c.beginPath(); c.arc(0, 0, 57, 0, Math.PI * 2); c.stroke();
+    });
     R.atlasCanvas = cv;
     R.atlasTex = G.texFromSource(cv, { mip: true });
   };
@@ -931,6 +942,10 @@ void main(){
     gl.uniform4fv(P.u('uV0'), v ? v[0] : ZERO4);
     gl.uniform4fv(P.u('uV1'), v ? v[1] : ZERO4);
     gl.uniform4fv(P.u('uV2'), v ? v[2] : ZERO4);
+    const dy = b.dye;
+    gl.uniform4fv(P.u('uD0'), dy ? dy[0] : ZERO4);
+    gl.uniform4fv(P.u('uD1'), dy ? dy[1] : ZERO4);
+    gl.uniform4fv(P.u('uD2'), dy ? dy[2] : ZERO4);
     const pp = b.pop || ZERO4;
     gl.uniform3f(P.u('uPop'), pp[0], pp[1], pp[2]);
     gl.uniform4fv(P.u('uWater'), b.water || ZERO4);
