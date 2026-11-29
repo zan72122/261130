@@ -18,7 +18,7 @@
     const y0 = 640; T.y0 = y0;
     const sc = Math.min(G.rs, 2.0); T.sc = sc;
     T.houses = []; T.trees = []; T.fg = []; T.chimneys = [];
-    T.flowers = []; T.plants = []; T.puddles = []; T.lamps = []; T.foams = []; T.carpets = []; T.lilies = [];
+    T.flowers = []; T.plants = []; T.puddles = []; T.lamps = []; T.foams = []; T.carpets = []; T.lilies = []; T.marks = []; T.garlands = [];
     T.fireTrees = [];
     const vpX = W * 0.5;
 
@@ -494,6 +494,8 @@
     for (const pl of T.plants) pl.grow = Math.min(1, pl.grow + dt / (pl.growT || 6));
     for (const fl of T.flowers) fl.grow = Math.min(1, fl.grow + dt / 1.6);
     for (const cp of T.carpets) cp.age += dt;
+    for (const m of T.marks) m.age += dt;
+    for (const h of T.houses) if (h.paint) h.paintA = Math.min(1, (h.paintA || 0) + dt * 1.5);
     if (T.plants.length > 120) T.plants.splice(0, T.plants.length - 120);
     if (T.lamps.length > 60) T.lamps.splice(0, T.lamps.length - 60);
     if (T.carpets.length > 40) T.carpets.splice(0, T.carpets.length - 40);
@@ -506,6 +508,13 @@
     if (T.flowers.length > 260) T.flowers.shift();
     G.stats.flowers++;
     G.addVivid(0.004);
+  };
+  // soapy ring left where a burst bubble's droplets landed
+  T.addMark = function (x, y, k) {
+    const s = T.scaleAt(y);
+    T.marks.push({ x, y, r: (5 + s * 9) * (k || 1), age: 0, seed: Math.random() * 6 });
+    if (T.marks.length > 80) T.marks.shift();
+    G.outcome('mark');
   };
   T.addPuddle = function (x, y, size, kind, onDry) {
     const s = T.scaleAt(y);
@@ -550,6 +559,20 @@
 
   T.drawDynamic = function () {
     const R = G.R, t = G.t, ph = G.phase;
+    // freshly painted walls
+    for (const h of T.houses) {
+      if (!h.paint) continue;
+      const c = h.paint, a = 0.5 * h.paintA;
+      R.spr('winlight', h.x, h.y - h.hw / 2, h.w * 1.04, h.hw * 1.06, 0, c[0], c[1], c[2], a);
+    }
+    // soap rings left by burst bubbles (they stay a long time, very slowly fading)
+    for (const m of T.marks) {
+      const a = Math.min(1, m.age * 3) * (0.75 - 0.45 * Math.min(1, m.age / 240));
+      const hue = t * 0.5 + m.seed;
+      R.spr('ring', m.x, m.y, m.r * 2, m.r * 0.8, 0, 1, 1, 1, a);
+      R.spr('ring', m.x, m.y, m.r * 1.6, m.r * 0.62, 0, 0.8 + 0.2 * Math.sin(hue), 0.8 + 0.2 * Math.sin(hue + 2), 0.85 + 0.15 * Math.sin(hue + 4), a * 0.7, 0.6);
+      R.spr('glow', m.x - m.r * 0.3, m.y - m.r * 0.1, m.r * 0.8, m.r * 0.4, 0, 1, 1, 1, a * 0.35, 1);
+    }
     // puddles (beneath everything)
     for (const p of T.puddles) {
       if (p.r < 0.5) continue;
