@@ -419,6 +419,13 @@ function paintGround(g) {
     const rx = (8 + r() * 26) * p * 1.4;
     softBlob(g, x, y, rx, rx * 0.45, r() < 0.5 ? [250, 251, 255] : [128, 142, 182], 0.18 + r() * 0.12);
   }
+  // こんもりした雪のかたまり
+  for (let i = 0; i < 46; i++) {
+    const y = 760 + Math.pow(r(), 0.8) * 520, x = r() * W, p = persp(y);
+    const rx = (30 + r() * 70) * p * 1.5;
+    softBlob(g, x + rx * 0.15, y + rx * 0.12, rx * 1.1, rx * 0.32, [124, 140, 186], 0.22);
+    softBlob(g, x, y, rx, rx * 0.3, [252, 253, 255], 0.55);
+  }
   // 雪の粒
   for (let i = 0; i < 6000; i++) {
     const y = 545 + r() * 740, x = r() * W, p = persp(y);
@@ -915,6 +922,17 @@ function paintForeground(g) {
   fgFrond(g, 20, 1310, 230, -1.1, r);
   fgFrond(g, -40, 1190, 210, -0.38, r);
   fgFrond(g, 70, 1300, 170, -1.4, r);
+  // 右下にも小枝と松ぼっくり
+  fgFrond(g, 1950, 1300, 200, -2.3, r);
+  fgFrond(g, 1960, 1220, 150, -2.75, r);
+  g.restore();
+  pinecone(g, 1840, 1262, 1.6, 0.6);
+  // 手前の雪のふくらみ（ぼけ）
+  g.save(); g.filter = 'blur(3px)';
+  for (const m of [[600, 1290, 260, 40], [1150, 1295, 300, 36], [1560, 1290, 220, 34]]) {
+    softBlob(g, m[0], m[1] - 6, m[2], m[3], [246, 248, 253], 0.55);
+    softBlob(g, m[0] + 20, m[1] + 18, m[2] * 0.9, m[3] * 0.6, [150, 164, 204], 0.25);
+  }
   g.restore();
 }
 

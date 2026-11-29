@@ -360,50 +360,127 @@ function updateRope(it, ax, ay, segL, dt, gscale) {
   }
 }
 
+// ---------------------------------------------------------------- 飾りの位置（描画と「飛んでいく先」で共用）
+const easeOutBack = t => { const c = 1.9; t = clamp(t, 0, 1) - 1; return 1 + (c + 1) * t * t * t + c * t * t; };
+const easeOutBounce = t => { t = clamp(t, 0, 1); const n = 7.5625, d = 2.75; if (t < 1 / d) return n * t * t; if (t < 2 / d) return n * (t -= 1.5 / d) * t + 0.75; if (t < 2.5 / d) return n * (t -= 2.25 / d) * t + 0.9375; return n * (t -= 2.625 / d) * t + 0.984375; };
+function attachGrow(it, dur) { if (!it || it.attT === undefined) return 1; return clamp((G.t - it.attT) / (dur || 0.5), 0, 1); }
+function neckPose(L) {
+  const h = L.head;
+  if (L.n >= 2) { const b = L.parts[L.n - 2]; return { x: h.cx, y: h.cy + h.ry * 0.8, w: Math.min(h.rx * 2.1, b.rx * 1.95), bt: h.R * 0.44 }; }
+  return { x: h.cx, y: h.cy + h.ry * 0.5, w: h.rx * 1.75, bt: h.R * 0.34 };
+}
+function hatPose(st, L, hv) {
+  const h = L.head, kind = HATS[hv].kind;
+  return { x: h.cx, y: h.cy - h.ry * (kind === 'tophat' ? 0.72 : 0.3), w: kind === 'tophat' ? h.rx * 1.25 : h.rx * 2.02 };
+}
+function shoulderPose(L, side) {
+  const ap = L.armPart, s = side === 'armR' ? 1 : -1;
+  return { x: ap.cx + s * Math.cos(-0.5) * ap.rx * 0.9, y: ap.cy + Math.sin(-0.5) * ap.ry * 0.9, len: ap.R * 0.9 + 14 * L.p };
+}
+function buttonPose(st, L, k) {
+  const bodyParts = L.n >= 2 ? L.parts.slice(0, L.n - 1).reverse() : [];
+  let q, yk;
+  if (L.n === 1) { q = L.parts[0]; yk = 0.5 + k * 0.18; }
+  else if (bodyParts.length === 1 || k < 3) { q = bodyParts[0]; yk = -0.38 + k * 0.36; }
+  else { q = bodyParts[1]; yk = -0.3 + (k - 3) * 0.36; }
+  return { x: q.cx + st.face.gx * q.R * 0.12, y: q.cy + yk * q.ry, r: q.R * 0.085, R: q.R };
+}
+function nosePose(st, L) {
+  const h = L.head, R = h.R, F = st.face;
+  return { x: h.cx + F.gx * R * 0.26, y: h.cy + R * 0.07 + F.gy * R * 0.08, len: R * 0.55, R };
+}
+// 飛んでいく先の見た目の位置・大きさ
+function slotPose(st, slot, it) {
+  const L = st.L || layoutStack(st);
+  if (slot === 'hat') { const P = hatPose(st, L, it.v); return { x: P.x, y: P.y, w: P.w, ang: 0 }; }
+  if (slot === 'scarf') { const N = neckPose(L); return { x: N.x, y: N.y, w: N.w, ang: 0 }; }
+  if (slot === 'nose') { const N = nosePose(st, L); return { x: N.x + N.len * 0.3, y: N.y, w: N.len, ang: 0 }; }
+  if (slot === 'armL' || slot === 'armR') { const S = shoulderPose(L, slot); const s = slot === 'armR' ? 1 : -1; return { x: S.x + s * S.len * 0.45, y: S.y - S.len * 0.15, w: S.len, ang: slot === 'armR' ? -0.3 : Math.PI + 0.3 }; }
+  const B = buttonPose(st, L, Math.min(st.items.buttons.length, 4));
+  return { x: B.x, y: B.y, w: B.r * 2, ang: 0 };
+}
+// 飾りの段階（6つの雪の結晶）
+const PETALS = ['armL', 'scarf', 'hat', 'nose', 'buttons', 'armR'];
+function petalFilled(st, k) { const I = st.items; return k === 'buttons' ? I.buttons.length > 0 : !!I[k]; }
+function dressCount(st) { let n = 0; for (const k of PETALS) if (petalFilled(st, k)) n++; return n; }
+function drawProgressRing(ctx, st, L) {
+  const b = L.parts[0], p = L.p;
+  const rx = b.rx * 1.2 + 34 * p, ry = rx * 0.3;
+  if (st.complete) {
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = 0.22 + 0.08 * Math.sin(G.t * 2 + st.id);
+    ctx.drawImage(softDot('#ffd890', 64, 0.2), st.x - rx * 1.1, st.y - ry * 0.9, rx * 2.2, ry * 2.2);
+    ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+  }
+  const cr = crystalSprite(), cd = crystalSprite(true);
+  const done = st.complete;
+  for (let i = 0; i < 6; i++) {
+    const a = Math.PI * (0.06 + 0.88 * i / 5);
+    const x = st.x + Math.cos(a) * rx * -1, y = st.y + Math.sin(a) * ry + 4 * p;
+    const filled = petalFilled(st, PETALS[i]);
+    const ft = st.petalT ? st.petalT[i] : undefined;
+    const pop = filled && ft !== undefined ? easeOutBack(clamp((G.t - ft) / 0.6, 0, 1)) : 1;
+    const s = (16 + 16 * p) * (filled ? 1.05 * pop : 0.82);
+    if (filled) {
+      const tw = 0.75 + 0.25 * Math.sin(G.t * 3 + i * 1.3 + st.id);
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = (done ? 0.55 : 0.4) * tw;
+      ctx.drawImage(softDot('#ffd890', 64, 0.15), x - s * 1.6, y - s * 0.9, s * 3.2, s * 1.8);
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = 0.95;
+      setLocal(ctx, x, y, G.t * 0.3 + i, 1, 0.55);
+      ctx.drawImage(cr, -s, -s, s * 2, s * 2);
+      resetT(ctx);
+    } else {
+      ctx.globalAlpha = 0.5;
+      setLocal(ctx, x, y, i * 0.5, 1, 0.55);
+      ctx.drawImage(cd, -s, -s, s * 2, s * 2);
+      resetT(ctx);
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+
 // ---------------------------------------------------------------- 描画：雪だるま全体
 function drawStack(ctx, st) {
   const L = st.L || layoutStack(st);
+  if (isChar(st)) drawProgressRing(ctx, st, L);
   drawShadow(ctx, st, L);
   const I = st.items, A = st.A;
-  // 後ろの腕は先に
   for (let i = 0; i < L.n; i++) {
     drawPart(ctx, st.parts[i], L.parts[i]);
     if (i === 0) drawSnowLip(ctx, st, L);
   }
   if (!isChar(st)) { if (st.hoverGlow) drawGlow(ctx, L); return; }
   // ボタン
-  const bodyParts = L.n >= 2 ? L.parts.slice(0, L.n - 1).reverse() : [];
-  if (I.buttons.length) {
-    const F = st.face;
-    I.buttons.forEach((b, k) => {
-      let q, yk;
-      if (L.n === 1) { q = L.parts[0]; yk = 0.5 + k * 0.18; }
-      else if (bodyParts.length === 1 || k < 3) { q = bodyParts[0]; yk = -0.38 + k * 0.36; }
-      else { q = bodyParts[1]; yk = -0.3 + (k - 3) * 0.36; }
-      const x = q.cx + F.gx * q.R * 0.12, y = q.cy + yk * q.ry;
-      if (b.kind === 'cone') pinecone(ctx, x, y, q.R * 0.008, 0.2);
-      else coalDot(ctx, x, y, q.R * 0.085);
-    });
-  }
-  // 腕
-  const ap = L.armPart;
-  const armLen = ap.R * 0.9 + 14 * L.p;
+  I.buttons.forEach((b, k) => {
+    const B = buttonPose(st, L, k), g = easeOutBack(attachGrow(b, 0.45));
+    if (g <= 0.01) return;
+    if (b.kind === 'cone') pinecone(ctx, B.x, B.y, B.R * 0.008 * g, 0.2);
+    else coalDot(ctx, B.x, B.y, B.r * g);
+  });
+  // 腕（にょきっと生える）
   const wig = Math.sin(G.t * 9 + st.id) * (st.emo === 'joy' || st.emo === 'delight' ? 1 : 0.2);
-  if (I.armR) { const sx = ap.cx + Math.cos(-0.5) * ap.rx * 0.9, sy = ap.cy + Math.sin(-0.5) * ap.ry * 0.9; I.armR.tip = drawTwig(ctx, sx, sy, -A.armR, armLen * (I.armR.kind === 'icicle' ? 0.8 : 1), I.armR.seed, wig, I.armR.kind === 'icicle'); }
-  if (I.armL) { const sx = ap.cx - Math.cos(-0.5) * ap.rx * 0.9, sy = ap.cy + Math.sin(-0.5) * ap.ry * 0.9; I.armL.tip = drawTwig(ctx, sx, sy, Math.PI + A.armL, armLen * (I.armL.kind === 'icicle' ? 0.8 : 1), I.armL.seed + 7, -wig, I.armL.kind === 'icicle'); }
-  // マフラー
+  for (const side of ['armR', 'armL']) {
+    const it = I[side]; if (!it) continue;
+    const S = shoulderPose(L, side);
+    const g = easeOutBack(attachGrow(it, 0.55));
+    const grow = attachGrow(it, 0.55) < 1 ? Math.sin(G.t * 30) * 0.15 * (1 - attachGrow(it, 0.55)) : 0;
+    const ang = side === 'armR' ? -A.armR + grow : Math.PI + A.armL - grow;
+    it.tip = drawTwig(ctx, S.x, S.y, ang, Math.max(2, S.len * (it.kind === 'icicle' ? 0.8 : 1) * g), it.seed + (side === 'armL' ? 7 : 0), side === 'armR' ? wig : -wig, it.kind === 'icicle');
+  }
+  // マフラー（くるっと巻きつく）
   const h = L.head;
   if (I.scarf) {
     const sc = SCARVES[I.scarf.v];
-    let nx, ny, w, bt;
-    if (L.n >= 2) { const b = L.parts[L.n - 2]; nx = h.cx; ny = h.cy + h.ry * 0.8; w = Math.min(h.rx * 2.1, b.rx * 1.95); bt = h.R * 0.44; }
-    else { nx = h.cx; ny = h.cy + h.ry * 0.5; w = h.rx * 1.75; bt = h.R * 0.34; }
-    // 後ろ側の垂れ
-    scarfBand(ctx, sc, nx, ny, w, bt, L.p);
-    const ax = nx - w * 0.2, ay = ny + bt * 0.35;
-    updateRope(I.scarf, ax, ay, bt * 0.7, G.dt, L.p);
+    const N = neckPose(L);
+    const g = attachGrow(I.scarf, 0.6);
+    const w = N.w * (0.35 + 0.65 * easeOutBack(g)), bt = N.bt;
+    scarfBand(ctx, sc, N.x, N.y, w, bt, L.p);
+    const ax = N.x - w * 0.2, ay = N.y + bt * 0.35;
+    updateRope(I.scarf, ax, ay, bt * 0.7 * Math.max(0.15, g), G.dt, L.p);
+    if (g < 1) for (const n of I.scarf.rope) n.px -= Math.sin(G.t * 20) * 2 * (1 - g);
     scarfTail(ctx, sc, I.scarf.rope, bt);
-    // 結び目
     ctx.fillStyle = sc.col;
     ctx.beginPath(); ctx.ellipse(ax, ay - bt * 0.15, bt * 0.42, bt * 0.36, 0, 0, TAU); ctx.fill();
     ctx.fillStyle = 'rgba(255,255,255,0.12)'; ctx.beginPath(); ctx.ellipse(ax - bt * 0.12, ay - bt * 0.25, bt * 0.2, bt * 0.12, 0, 0, TAU); ctx.fill();
@@ -411,21 +488,34 @@ function drawStack(ctx, st) {
   // 顔
   drawFace(ctx, st, L);
   if (I.nose) drawNose(ctx, st, L, I.nose);
-  // 帽子
+  // 帽子（ぽすっと乗る）
   if (I.hat) {
     const hv = I.hat.v;
+    const P = hatPose(st, L, hv);
+    const g = attachGrow(I.hat, 0.55);
     const slip = A.hatSlip + maxSlump(st) * 0.25;
-    const ang = L.lean * 0.6 + (I.hat.tilt || 0) + Math.sin(G.t * 2 + st.id) * 0.01;
+    const ang = L.lean * 0.6 + (I.hat.tilt || 0) + Math.sin(G.t * 2 + st.id) * 0.01 + (A.hatSpin || 0);
     const kind = HATS[hv].kind;
-    const wid = kind === 'tophat' ? h.rx * 1.25 : h.rx * 2.02;
-    const hy = h.cy - h.ry * (kind === 'tophat' ? 0.72 : 0.3) + slip * h.ry * 0.5 - A.hatHop * L.p;
+    const drop = (1 - easeOutBounce(g)) * h.ry * 0.7;
+    const squash = 1 + 0.16 * Math.sin(g * Math.PI) * (g > 0.3 ? 1 : 0);
+    const wid = P.w * squash;
+    const hy = P.y + slip * h.ry * 0.5 - A.hatHop * L.p - drop;
     drawHatAt(ctx, hv, h.cx + Math.sin(ang) * h.ry * 0.3, hy, wid, ang);
-    // 帽子の雪
     if (st.snowCap > 0.05) {
       const top = kind === 'beanie' ? hy - wid * 0.6 : hy - wid * (kind === 'tophat' ? 1.2 : 0.75);
       snowCapDraw(ctx, h.cx, top + wid * 0.08, wid * (kind === 'beanie' ? 0.32 : 0.6), st.snowCap);
     }
   } else if (st.snowCap > 0.05) snowCapDraw(ctx, h.cx, h.cy - h.ry * 0.94, h.rx * 0.7, st.snowCap);
+  // 完成した雪だるまの星
+  if (st.complete) {
+    const ph = (G.t * 0.5 + st.id * 0.37) % 1;
+    if (ph < 0.35) {
+      const k = ph / 0.35, s = (10 + 10 * L.p) * Math.sin(k * Math.PI);
+      const sx = h.cx + h.rx * 0.9, sy = h.cy - h.ry * 1.7;
+      ctx.fillStyle = 'rgba(255,240,190,0.95)';
+      ctx.beginPath(); ctx.moveTo(sx, sy - s); ctx.quadraticCurveTo(sx, sy, sx + s, sy); ctx.quadraticCurveTo(sx, sy, sx, sy + s); ctx.quadraticCurveTo(sx, sy, sx - s, sy); ctx.quadraticCurveTo(sx, sy, sx, sy - s); ctx.fill();
+    }
+  }
   if (st.hoverGlow) drawGlow(ctx, L);
 }
 function snowCapDraw(ctx, x, y, w, k) {
@@ -524,9 +614,10 @@ function drawFace(ctx, st, L) {
 }
 function drawNose(ctx, st, L, it) {
   const h = L.head, R = h.R, F = st.face;
-  const bx = h.cx + F.gx * R * 0.26, by = h.cy + R * 0.07 + F.gy * R * 0.08;
-  if (it.kind === 'cone') { pinecone(ctx, bx, by, R * 0.012, 1.4 + F.gx * 0.5); return; }
-  const len = R * 0.55 * (it.len || 1);
+  const N = nosePose(st, L), bx = N.x, by = N.y;
+  const g = easeOutBack(attachGrow(it, 0.45));
+  if (it.kind === 'cone') { pinecone(ctx, bx, by, R * 0.012 * g, 1.4 + F.gx * 0.5); return; }
+  const len = R * 0.55 * (it.len || 1) * g;
   const dir = clamp(F.gx * 1.7 + (it.side || 0.5), -1, 1);
   const tx = bx + dir * len, ty = by + len * 0.12;
   drawCarrot(ctx, bx, by, tx, ty, R * 0.12, it.kind);
@@ -759,6 +850,8 @@ function updateStack(st, dt) {
   A.sq = clamp(A.sq, 0.75, 1.25);
   A.hatV -= 900 * dt; A.hatHop = Math.max(0, A.hatHop + A.hatV * dt); if (A.hatHop === 0) A.hatV = 0;
   A.hatSlip = approach(A.hatSlip, 0, dt * 0.6);
+  if (A.hatSpin) { A.hatSpin *= Math.exp(-dt * (A.hatHop > 0 ? 1.5 : 7)); if (Math.abs(A.hatSpin) < 0.005) A.hatSpin = 0; }
+  if (A.tapShake) A.tapShake = Math.max(0, A.tapShake - dt * 2.5);
   // 頭でっかちはぐらぐら
   if (st.topHeavy && !st.held) A.wob = Math.sin(G.t * 2.4 + st.id) * 0.05;
   else A.wob = approach(A.wob, 0, dt * 3);
@@ -865,7 +958,7 @@ function behave(st, dt) {
   if (st.items.hat && HATS[st.items.hat.v].kind === 'bucket' && e === 'idle' && Math.random() < dt * 0.05) { A.hatSlip = 0.9; emote(st, 'surprise', 1.2); Snd.clink(st.x); }
   // 溶けると腕がたれる
   aL = Math.max(-0.7, aL - slump * 0.6); aR = Math.max(-0.7, aR - slump * 0.6);
-  A.armLT = aL; A.armRT = aR; A.leanT = lean + (st.hugLean || 0); A.shake = shake;
+  A.armLT = aL; A.armRT = aR; A.leanT = lean + (st.hugLean || 0); A.shake = Math.max(shake, A.tapShake || 0);
   // ひまなときのしぐさ
   if (e === 'idle' && st.awake && !st.talk) {
     st.idleT -= dt;
@@ -922,12 +1015,9 @@ function meltStack(st, dt) {
   }
   if (!G.prog.flags.melt && maxSlump(st) > 0.25) milestone('melt');
   const I = st.items;
-  if (I.nose && I.nose.kind === 'icicle') { I.nose.len -= dt * 0.02 * sun; if (I.nose.len < 0.3) { I.nose = null; emote(st, 'sad', 2); } }
+  if (I.nose && I.nose.kind === 'icicle') { I.nose.len = Math.max(0.55, I.nose.len - dt * 0.02 * sun); }
   const sl = maxSlump(st);
-  if (sl > 0.9 && Math.random() < dt * 0.008) {
-    const side = I.armL ? 'armL' : (I.armR ? 'armR' : null);
-    if (side) { const it = detachItem(st, side); tossItem(it, side === 'armL' ? -60 : 60, 20, 80); emote(st, 'sad', 2.5); }
-  }
+  if (sl > 0.9 && Math.random() < dt * 0.01) emote(st, 'sad', 2.5);
 }
 
 // ---------------------------------------------------------------- 転がす
@@ -1028,7 +1118,91 @@ function tossItem(it, vx, vy, vz) {
   it.state = 'fly'; it.vx = vx; it.vy = vy; it.vz = vz; it.vr = rand(-4, 4); it.owner = null; it.slot = null; it.rope = null;
   if (!G.items.includes(it)) G.items.push(it);
 }
+// ---- 雪だるまへ向かって飛んでいく
+function groundWidth(it) {
+  const p = persp(it.y);
+  return { hat: 78, scarf: 110, twig: 100, carrot: 56, icicle: 60, coal: 22, cone: 26 }[it.kind] * p;
+}
+function needSlot(st, kind) {
+  const I = st.items;
+  switch (kind) {
+    case 'hat': return I.hat ? null : 'hat';
+    case 'scarf': return I.scarf ? null : 'scarf';
+    case 'carrot': case 'icicle': return I.nose ? null : 'nose';
+    case 'twig': return !I.armR ? 'armR' : (!I.armL ? 'armL' : null);
+    case 'coal': return I.buttons.length < (st.parts.length >= 3 ? 5 : 3) ? 'button' : null;
+    case 'cone': return !I.nose ? 'nose' : (I.buttons.length < 3 ? 'button' : null);
+  }
+  return null;
+}
+function reserved(st, slot) { return G.items.some(o => o.state === 'homing' && o.home.st === st && o.home.slot === slot && slot !== 'button'); }
+// 誰に付けるか：最後にさわった雪だるま → 近くで足りない子 → 雪玉（雪ん子になる）
+function pickReceiver(kind, fx_, fy_) {
+  const cands = G.stacks.filter(s => !s.held && (isChar(s)));
+  const want = s => { const sl = needSlot(s, kind); return sl && !reserved(s, sl) ? sl : null; };
+  const lt = G.lastTouched;
+  if (lt && G.stacks.includes(lt) && !lt.held && isChar(lt) && G.t - G.lastTouchedT < 25 && want(lt)) return { st: lt, slot: want(lt) };
+  let best = null, bd = 1e9;
+  for (const s of cands) { const sl = want(s); if (!sl) continue; const d = Math.hypot(s.x - fx_, (s.y - fy_) * 1.3) - (s.awake ? 0 : 120); if (d < bd) { bd = d; best = { st: s, slot: sl }; } }
+  if (best) return best;
+  if (kind === 'hat' || kind === 'scarf' || kind === 'carrot' || kind === 'twig') {
+    const balls = G.stacks.filter(s => isBall(s) && !s.held && s.parts[0].s > 34);
+    for (const s of balls) { const d = Math.hypot(s.x - fx_, (s.y - fy_) * 1.3); if (d < bd) { bd = d; best = { st: s, slot: needSlot(s, kind) }; } }
+  }
+  return best;
+}
+function sendItemTo(it, st, slot, dur) {
+  const sx = it.state === 'held' ? it.x : it.x, sy = it.y - it.z;
+  it.state = 'homing';
+  it.home = { st, slot, t: 0, dur, x0: sx, y0: sy, w0: groundWidth(it) * (it.dispP ? it.dispP / persp(it.y) : 1), r0: it.rot, sp: rand(-1, 1) };
+  it.hx = sx; it.hy = sy; it.hw = it.home.w0; it.hang = it.rot;
+  if (!G.items.includes(it)) G.items.push(it);
+  // 受け取る側はわくわくして待つ
+  st.lookAt = { get x() { return it.hx; }, get y() { return it.hy; } }; st.lookT = dur + 0.3;
+  if (st.awake) emote(st, 'ooh', dur + 0.2, { quiet: true });
+  else if (isChar(st)) { st.emo = 'peek'; st.emoT = 0; st.emoDur = dur + 0.3; }
+  Snd.whoosh(sx);
+  logEv('send ' + it.kind + ' -> ' + st.id);
+}
+function sendToReceiver(it, fx_, fy_) {
+  const r = pickReceiver(it.kind, fx_, fy_);
+  if (!r) return false;
+  const P = slotPose(r.st, r.slot, it);
+  const d = Math.hypot(P.x - it.x, P.y - (it.y - it.z));
+  sendItemTo(it, r.st, r.slot, clamp(0.45 + d / 1500, 0.5, 1.1));
+  return true;
+}
+function updateHoming(it, dt) {
+  const h = it.home, st = h.st;
+  h.t += dt;
+  if (!G.stacks.includes(st) || st.held) { it.state = 'fly'; it.x = it.hx; it.y = clamp(Math.max(it.hy + 120, groundMinY(it.hx) + 10), 0, GROUND_MAXY); it.z = Math.max(0, it.y - it.hy); it.vx = 0; it.vy = 0; it.vz = 0; return; }
+  const P = slotPose(st, h.slot, it);
+  const k = clamp(h.t / h.dur, 0, 1), e = k * k * (3 - 2 * k);
+  const arc = Math.min(260, 80 + Math.hypot(P.x - h.x0, P.y - h.y0) * 0.35);
+  it.hx = lerp(h.x0, P.x, e); it.hy = lerp(h.y0, P.y, e) - Math.sin(k * Math.PI) * arc;
+  it.hw = lerp(h.w0, P.w, e);
+  it.hang = lerp(h.r0, P.ang, e) + Math.sin(k * Math.PI) * h.sp * 1.2;
+  if (Math.random() < dt * 30) fx('spark', it.hx + rand(-10, 10), it.hy + rand(-10, 10), { life: 0.5, size: 7 + Math.random() * 5, col: '#fff6d8' });
+  if (k >= 1) {
+    attachItem(it, st, h.slot === 'nose' ? 'head' : 'body', h.slot === 'armL' ? st.x - 100 : st.x + 100, h.slot);
+  }
+}
+function drawHoming(ctx, it) {
+  const x = it.hx, y = it.hy, w = it.hw, a = it.hang;
+  ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.35;
+  ctx.drawImage(softDot('#fff0c8', 64, 0.2), x - w * 0.8, y - w * 0.6, w * 1.6, w * 1.2);
+  ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+  switch (it.kind) {
+    case 'hat': drawHatAt(ctx, it.v, x, y, w, a); break;
+    case 'scarf': { const sp = scarfGroundSprite(it.v); const k = w / 220 / sp.s * 1.1; setLocal(ctx, x, y, a, k, k); ctx.drawImage(sp.c, -sp.ax, -sp.ay); resetT(ctx); break; }
+    case 'twig': drawTwig(ctx, x - Math.cos(a) * w * 0.5, y - Math.sin(a) * w * 0.5, a, w, it.seed, 0, false); break;
+    case 'carrot': case 'icicle': drawCarrot(ctx, x - w * 0.5, y, x + w * 0.5, y + w * 0.05, w * 0.2, it.kind); break;
+    case 'coal': coalDot(ctx, x, y, w * 0.5); break;
+    case 'cone': pinecone(ctx, x, y, w / 26, a + 1.3); break;
+  }
+}
 function updateItem(it, dt) {
+  if (it.state === 'homing') { updateHoming(it, dt); return; }
   if (it.state === 'fly') {
     it.x += it.vx * dt; it.y += it.vy * dt; it.z += it.vz * dt; it.vz -= 900 * dt; it.rot += it.vr * dt;
     if (G.W.gust > 0.2) it.vx += G.W.gust * 260 * dt;
@@ -1095,39 +1269,68 @@ function slotFor(it, st, zone, wx) {
   }
   return null;
 }
-function attachItem(it, st, zone, wx) {
-  const slot = slotFor(it, st, zone, wx);
+function attachItem(it, st, zone, wx, forceSlot) {
+  const slot = forceSlot || slotFor(it, st, zone, wx);
   if (!slot) return false;
   const I = st.items;
   const wasAwake = st.awake;
+  const before = dressCount(st);
   if (slot === 'button') {
     if (I.buttons.length >= (st.parts.length >= 3 ? 5 : 3)) { const old = I.buttons.shift(); old.state = 'dead'; }
     I.buttons.push(it);
   } else {
     const old = I[slot];
-    if (old) { tossItem(old, rand(-140, 140), rand(20, 60), rand(220, 320)); }
+    if (old && old !== it) { old.attT = undefined; tossItem(old, rand(-140, 140), rand(20, 60), rand(220, 320)); }
     I[slot] = it;
   }
-  it.state = 'attached'; it.owner = st; it.slot = slot; it.rope = null; it.snow = 0;
+  it.state = 'attached'; it.owner = st; it.slot = slot; it.rope = null; it.snow = 0; it.home = null; it.attT = G.t;
   if (slot === 'nose' && it.kind === 'carrot') it.side = 0.5;
+  if (it.kind === 'icicle') it.len = Math.max(it.len, 0.8);
   G.stat.items++;
+  G.lastTouched = st; G.lastTouchedT = G.t;
   const L = st.L || layoutStack(st);
+  // くっつく瞬間の手ごたえ
   const sndK = { hat: () => Snd.fluff(st.x), scarf: () => Snd.fluff(st.x), twig: () => Snd.tok(st.x), carrot: () => Snd.pop(st.x), coal: () => Snd.clink(st.x), cone: () => Snd.tok(st.x), icicle: () => Snd.tinkle(st.x) };
   (sndK[it.kind] || (() => Snd.pop(st.x)))();
-  for (let i = 0; i < 6; i++) fx('spark', L.head.cx + rand(-1, 1) * L.head.rx, L.head.cy + rand(-1, 1) * L.head.ry, { life: 0.6, size: 9 * L.p + 4 });
-  if (!wasAwake) { wakeUp(st); return true; }
-  // 好き嫌い
+  st.A.sqv = slot === 'hat' ? -3.2 : -1.8; st.A.hv = Math.max(st.A.hv, 60);
+  const P = slotPose(st, slot, it);
+  for (let i = 0; i < 8; i++) { const a = i / 8 * TAU; fx('spark', P.x + Math.cos(a) * P.w * 0.45, P.y + Math.sin(a) * P.w * 0.3, { life: 0.6, size: 9 * L.p + 5, col: '#fff3cc' }); }
+  puff(P.x, P.y, 3, 22 * L.p);
+  // 段階（結晶）が光る
+  const after = dressCount(st);
+  if (!st.petalT) st.petalT = [];
+  PETALS.forEach((k, i) => { if (petalFilled(st, k) && st.petalT[i] === undefined) { st.petalT[i] = G.t; } });
+  if (after > before) setTimeout(() => Snd.note(Math.min(8, 1 + after), st.x), 180);
+  st.energy = (st.energyBase || 1) * (1 + after * 0.05);
+  if (!wasAwake) { wakeUp(st); checkComplete(st); return true; }
+  // 好き嫌い（でも付けた物はずっと付いたまま）
   const fav = st.fav && st.fav.kind === slot && st.fav.v === it.v;
   const dis = st.dis && st.dis.kind === slot && st.dis.v === it.v;
   if (fav) { emote(st, 'delight', 2.6, { force: true }); st.affection += 1; st.bubble = { icon: { t: 'heart' }, t: 0, dur: 1.8 }; milestone('fav'); }
-  else if (dis && !st.disShown[slot + it.v]) {
-    st.disShown[slot + it.v] = true;
-    emote(st, 'angry', 1.6, { force: true });
-    setTimeout(() => { if (st.items[slot] === it) { detachItem(st, slot); tossItem(it, st.x < 900 ? 160 : -160, 30, 260); Snd.whoosh(st.x); } }, 1100);
-  } else if (dis) { emote(st, 'grumble', 1.8, { force: true }); }
+  else if (dis) { emote(st, 'grumble', 1.4, { force: true }); setTimeout(() => { if (G.stacks.includes(st)) emote(st, 'giggle', 1.4, { force: true }); }, 1500); }
   else emote(st, pick(['joy', 'joy', 'hello', 'giggle']), 1.8, { force: true });
   if (slot === 'hat' && HATS[it.v].kind === 'tophat') setTimeout(() => emote(st, 'proud', 2), 1800);
+  checkComplete(st);
   return true;
+}
+// 6つそろったらお祝い
+function checkComplete(st) {
+  if (st.complete || dressCount(st) < 6) return;
+  st.complete = true;
+  G.stat.complete = (G.stat.complete || 0) + 1;
+  logEv('complete ' + st.id);
+  setTimeout(() => {
+    if (!G.stacks.includes(st)) return;
+    emote(st, 'delight', 3.4, { force: true });
+    st.A.hv = 460;
+    const L = st.L;
+    for (let i = 0; i < 24; i++) { const a = i / 24 * TAU; fx('spark', L.head.cx + Math.cos(a) * L.head.rx * 1.8, L.head.cy + Math.sin(a) * L.head.ry * 1.6, { life: 1.2, size: 12 + Math.random() * 10, col: i % 2 ? '#fff1c0' : '#ffffff' }); }
+    for (let i = 0; i < 6; i++) fx('heart', L.head.cx + rand(-60, 60) * L.p, L.head.cy - L.head.ry, { vy: -70, life: 2, size: 12 + 10 * L.p });
+    [0, 2, 4, 5, 7, 9].forEach((n, i) => setTimeout(() => Snd.note(Math.min(8, n), st.x), i * 120));
+    for (const o of G.stacks) if (o !== st && o.awake && Math.random() < 0.8) setTimeout(() => { if (G.stacks.includes(o)) { emote(o, Math.random() < 0.5 ? 'delight' : 'hello', 1.8); o.lookAt = st; o.lookT = 2; } }, 300 + Math.random() * 600);
+    if (CR.birds.length < 4 && typeof spawnBird === 'function') spawnBird();
+    milestone('complete'); if (G.stat.complete >= 2) milestone('complete2'); if (G.stat.complete >= 3) milestone('complete3');
+  }, 650);
 }
 function detachItem(st, slot) {
   const I = st.items;
@@ -1147,6 +1350,7 @@ function wakeUp(st) {
   st.energy = 1;
   if (I.hat) { const k = HATS[I.hat.v]; if (k.pom) st.energy = 1.25; if (k.name === 'gray') st.energy = 0.75; }
   if (st.dirtK > 0.5) st.energy *= 1.15;
+  st.energyBase = st.energy;
   const pool = [];
   for (const h of G.prog.hats) pool.push({ kind: 'hat', v: h });
   for (const s of G.prog.scarves) pool.push({ kind: 'scarf', v: s });

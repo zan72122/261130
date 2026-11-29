@@ -34,6 +34,9 @@ function milestone(name) {
     case 'repair': P.decorT.bench = Math.max(P.decorT.bench, 2); burstAt(DECOR_POS.bench); break;
     case 'melt': unlockHat(6); for (const ic of G.icicles) ic.max *= 1.3; break;
     case 'night': unlockHat(7); unlockScarf(5); reveal('lantern'); break;
+    case 'complete': P.decorT.window = 1; reveal('wreath'); reveal('cat'); break;
+    case 'complete2': reveal('lantern'); P.decorT.bench = Math.max(P.decorT.bench, 2); break;
+    case 'complete3': P.decorT.bench = 3; unlockHat(7); break;
     case 'woke4': P.decorT.bench = 3; reveal('lantern'); break;
     case 'snowman5': reveal('lantern'); break;
   }
@@ -123,6 +126,36 @@ function drawCabinDyn(ctx) {
   ctx.fillRect(Gl.x + Gl.w / 2 - 5, Gl.y, 10, Gl.h);
   ctx.fillRect(Gl.x, Gl.y + Gl.h * 0.45 - 5, Gl.w, 10);
   ctx.strokeStyle = '#3d2a1d'; ctx.lineWidth = 6; ctx.strokeRect(Gl.x + 2, Gl.y + 2, Gl.w - 4, Gl.h - 4);
+  // 扉が開く（ノックすると猫がのぞく）
+  if (D.door) {
+    D.door.t += G.dt;
+    const t = D.door.t, o = t < 0.5 ? smooth(t / 0.5) : (t < 2.6 ? 1 : 1 - smooth((t - 2.6) / 0.6));
+    if (t > 3.3) D.door = null;
+    else if (o > 0.01) {
+      const Dd = LAYOUT.door;
+      const gw = ctx.createLinearGradient(Dd.x, Dd.y, Dd.x, Dd.y + Dd.h);
+      gw.addColorStop(0, 'rgba(255,196,110,' + o + ')'); gw.addColorStop(1, 'rgba(214,120,56,' + o + ')');
+      ctx.fillStyle = gw; ctx.fillRect(Dd.x, Dd.y, Dd.w, Dd.h);
+      // 猫が顔を出す
+      const cy = Dd.y + Dd.h - 30 - o * 20, cx = Dd.x + Dd.w * 0.62;
+      ctx.globalAlpha = o; ctx.fillStyle = '#3e2618';
+      ctx.beginPath(); ctx.ellipse(cx, cy, 24, 20, 0, 0, TAU); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(cx - 21, cy - 6); ctx.lineTo(cx - 16, cy - 32); ctx.lineTo(cx - 4, cy - 17); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(cx + 21, cy - 6); ctx.lineTo(cx + 16, cy - 32); ctx.lineTo(cx + 4, cy - 17); ctx.fill();
+      ctx.fillStyle = '#ffe08a'; for (const k of [-1, 1]) { ctx.beginPath(); ctx.ellipse(cx + k * 9, cy - 2, 4, 5, 0, 0, TAU); ctx.fill(); }
+      ctx.fillStyle = '#1a120c'; for (const k of [-1, 1]) { ctx.beginPath(); ctx.ellipse(cx + k * 9, cy - 2, 1.5, 4, 0, 0, TAU); ctx.fill(); }
+      ctx.globalAlpha = 1;
+      // 扉の板（蝶番側へ回る）
+      const dw = Dd.w * (1 - o * 0.82);
+      const g2 = ctx.createLinearGradient(Dd.x, 0, Dd.x + dw, 0);
+      g2.addColorStop(0, '#6b4c39'); g2.addColorStop(1, '#3a281e');
+      ctx.fillStyle = g2;
+      ctx.beginPath(); ctx.moveTo(Dd.x, Dd.y); ctx.lineTo(Dd.x + dw, Dd.y - o * 14); ctx.lineTo(Dd.x + dw, Dd.y + Dd.h + o * 10); ctx.lineTo(Dd.x, Dd.y + Dd.h); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = 'rgba(30,20,14,0.6)'; ctx.lineWidth = 2;
+      for (let k = 1; k < 5; k++) { const xx = Dd.x + dw * k / 5; ctx.beginPath(); ctx.moveTo(xx, Dd.y - o * 14 * k / 5); ctx.lineTo(xx, Dd.y + Dd.h + o * 10 * k / 5); ctx.stroke(); }
+      D.doorLight = o;
+    }
+  } else D.doorLight = 0;
   // リース
   if (P.decor.wreath > 0.01) {
     const sp = wreathSprite(), L = LAYOUT.wreath;
@@ -175,13 +208,21 @@ function drawLights(ctx) {
   const wl = Math.max(P.decor.window, Wn * 0.85, G.W.dawn * 0.4);
   ctx.globalCompositeOperation = 'lighter';
   if (wl > 0.01) {
-    const a = wl * (0.2 + Wn * 0.35 + G.W.dawn * 0.1);
+    const a = wl * (0.48 + Wn * 0.32 + G.W.dawn * 0.1);
     const Gl = LAYOUT.glass, cx = Gl.x + Gl.w / 2, cy = Gl.y + Gl.h / 2;
     ctx.drawImage(softDot('#ff9e48', 128, 0.15), cx - 300, cy - 260, 600, 520);
     ctx.globalAlpha = a;
     ctx.drawImage(softDot('#ffb060', 128, 0.1), cx - 200, cy - 180, 400, 360);
     ctx.globalAlpha = a * 0.9;
-    ctx.drawImage(softDot('#ff9a40', 128, 0.1), 1430 - 330, 820 - 70, 660, 140);
+    ctx.drawImage(softDot('#ff9a40', 128, 0.1), 1430 - 380, 830 - 90, 760, 180);
+    ctx.globalAlpha = a * 0.45;
+    ctx.drawImage(softDot('#ffb066', 128, 0.1), 1330 - 260, 640 - 120, 520, 240);
+    ctx.globalAlpha = 1;
+  }
+  if (D.doorLight > 0.01) {
+    ctx.globalAlpha = D.doorLight * 0.8;
+    ctx.drawImage(softDot('#ffa850', 128, 0.1), 1768 - 260, 840 - 60, 520, 140);
+    ctx.drawImage(softDot('#ffb860', 128, 0.1), 1768 - 150, 600 - 220, 300, 440);
     ctx.globalAlpha = 1;
   }
   if (P.decor.lantern > 0.01) {
@@ -192,29 +233,63 @@ function drawLights(ctx) {
   ctx.globalAlpha = 1;
   ctx.globalCompositeOperation = 'source-over';
 }
+// 動かないときは描いた絵を使い回す
+const RC = {};
+function cachedRegion(ctx, name, key, x0, y0, w, h, fn) {
+  let c = RC[name];
+  if (!c || c.key !== key || c.s !== BASE.s) {
+    const cv = (c && c.cv) || mkCanvas(1, 1);
+    cv.width = Math.ceil(w * BASE.s); cv.height = Math.ceil(h * BASE.s);
+    const g = cv.getContext('2d');
+    const save = BASE;
+    BASE = { s: save.s, ox: -x0 * save.s, oy: -y0 * save.s };
+    g.setTransform(BASE.s, 0, 0, BASE.s, BASE.ox, BASE.oy);
+    fn(g);
+    BASE = save;
+    c = RC[name] = { cv, key, s: BASE.s };
+  }
+  ctx.drawImage(c.cv, x0, y0, w, h);
+}
+function drawCartPile(ctx, P, cz) {
+  // 荷車：毛糸の山（くしゃっとしたマフラーの上に帽子が積もる）
+  const nH = Math.min(8, 5 + Math.floor(P.cartFill / 2));
+  const heap = [[470, 588, -0.25], [545, 582, 0.15], [610, 590, 0.4], [505, 600, 0.05]];
+  heap.forEach((h, i) => { const v = P.scarves[i % P.scarves.length], sp = scarfGroundSprite(v), k = 0.62 / sp.s; setLocal(ctx, h[0], h[1] + cz * 0.5, h[2], k, k); ctx.drawImage(sp.c, -sp.ax, -sp.ay); resetT(ctx); });
+  const cartSc = P.scarves.slice(0, 4);
+  cartSc.forEach((v, i) => {
+    const x0 = 440 + i * 50, y0 = 602 - i * 1.5, sw = Math.sin(G.t * 1.3 + i) * 2 + cz * 0.4;
+    const rope = []; for (let k = 0; k < 5; k++) rope.push({ x: x0 + k * 2 + sw * k * 0.3, y: y0 + k * 17 });
+    scarfTail(ctx, SCARVES[v], rope, 28);
+  });
+  const spots = [[575, 578, 0.18], [478, 582, -0.2], [626, 566, 0.32], [528, 560, 0.04], [432, 572, -0.34], [588, 538, 0.22], [488, 542, -0.12], [540, 522, 0.28]];
+  for (let i = 0; i < nH; i++) { const s = spots[i]; const hv = P.hats[(i + Math.floor(i / P.hats.length)) % P.hats.length]; drawHatAt(ctx, hv, s[0], s[1] + 8 + cz * (i % 2 ? 1 : -1), 90, s[2]); }
+  snowCapDraw(ctx, 600, 520 + cz, 44, 0.85);
+  snowCapDraw(ctx, 470, 538 + cz, 30, 0.6);
+}
+function drawCratePile(ctx, P, xz) {
+  // 木箱：あふれるマフラー
+  const scs = P.scarves.slice(0, Math.min(P.scarves.length, 6));
+  scs.forEach((v, i) => {
+    const sp = scarfGroundSprite(v), k = 0.78 / sp.s;
+    setLocal(ctx, 1752 + (i % 3) * 66, 770 + Math.floor(i / 3) * -18 + xz * (i % 2 ? 1 : -1), (i % 2 ? 0.25 : -0.2), k, k);
+    ctx.drawImage(sp.c, -sp.ax, -sp.ay); resetT(ctx);
+  });
+  for (let i = 0; i < 2; i++) {
+    const v = P.scarves[(i * 2 + 1) % P.scarves.length];
+    const x0 = 1760 + i * 90, y0 = 778, sw = Math.sin(G.t * 1.1 + i * 2) * 2 + xz * 0.4;
+    const rope = []; for (let k = 0; k < 6; k++) rope.push({ x: x0 + k * 3 + sw * k * 0.3, y: y0 + k * 18 });
+    scarfTail(ctx, SCARVES[v], rope, 34);
+  }
+}
 // 荷車・木箱の中身（減らない山）
 function drawSourceContents(ctx) {
   const P = G.prog;
   const cw = SOURCES[2].wig, cz = Math.sin(G.t * 30) * cw * 6;
-  const hats = P.hats.slice(0, Math.min(P.hats.length, 3 + Math.floor(P.cartFill / 2)));
-  const spots = [[560, 596, 0.12], [462, 600, -0.18], [612, 584, 0.28], [512, 578, 0.04], [420, 590, -0.3], [580, 560, 0.2], [470, 562, -0.12], [530, 548, 0.3]];
-  // 荷車のふちに掛けたマフラー（たくさん）
-  const cartSc = P.scarves.slice(0, 3);
-  cartSc.forEach((v, i) => {
-    const x0 = 470 + i * 58, y0 = 600 - i * 1.5, sw = Math.sin(G.t * 1.3 + i) * 2 + cz * 0.4;
-    const rope = []; for (let k = 0; k < 4; k++) rope.push({ x: x0 + k * 3 + sw * k * 0.3, y: y0 + k * 17 });
-    scarfTail(ctx, SCARVES[v], rope, 26);
-  });
-  hats.forEach((h, i) => { const s = spots[i % spots.length]; drawHatAt(ctx, h, s[0], s[1] + cz * (i % 2 ? 1 : -1), 92, s[2]); });
-  snowCapDraw(ctx, 610, 552 + cz, 38, 0.8);
-  // 木箱
+  const keyC = P.hats.join(',') + '|' + P.scarves.join(',') + '|' + P.cartFill;
+  if (cw > 0) drawCartPile(ctx, P, cz); else cachedRegion(ctx, 'cart', keyC, 370, 420, 350, 300, g => drawCartPile(g, P, 0));
   const xw = SOURCES[3].wig, xz = Math.sin(G.t * 30) * xw * 5;
-  const scs = P.scarves.slice(0, Math.min(P.scarves.length, 6));
-  scs.forEach((v, i) => {
-    const sp = scarfGroundSprite(v), k = 0.55 / sp.s;
-    setLocal(ctx, 1745 + (i % 3) * 62, 772 + Math.floor(i / 3) * -14 + xz * (i % 2 ? 1 : -1), (i % 2 ? 0.2 : -0.15), k, k);
-    ctx.drawImage(sp.c, -sp.ax, -sp.ay); resetT(ctx);
-  });
+  const keyX = P.scarves.join(',');
+  if (xw > 0) drawCratePile(ctx, P, xz); else cachedRegion(ctx, 'crate', keyX, 1630, 690, 290, 230, g => drawCratePile(g, P, 0));
   // 紙のロール
   ctx.fillStyle = '#ddd2bf'; ctx.beginPath(); ctx.ellipse(1712, 768, 34, 14, -0.3, 0, TAU); ctx.fill();
   ctx.fillStyle = '#c4b49b'; ctx.beginPath(); ctx.ellipse(1682, 778, 8, 13, -0.3, 0, TAU); ctx.fill();
@@ -241,7 +316,10 @@ function popFromSource(src, held) {
   const snd = { hat: 'fluff', scarf: 'fluff', twig: 'tok', coal: 'clink', carrot: 'pop' }[src.kind];
   Snd[snd](src.from[0]);
   if (held) return it;
-  // 広場へ放る
+  // まず雪だるまへ直接とんでいく（付く様子が見える）
+  it.z = 0;
+  if (sendToReceiver(it, src.from[0], src.from[1])) { puff(src.from[0], src.from[1], 3, 26); logEv('pop ' + src.kind + v + ' -> snowman'); return it; }
+  // 受け取る子がいなければ広場へ放る
   const tx = clamp(src.from[0] + (src.from[0] < 960 ? 1 : -1) * rand(60, 220), 120, 1780);
   const ty = clamp(groundMinY(tx) + rand(30, 150), 0, 1180);
   const T = 0.75;
@@ -364,19 +442,17 @@ function findFetch(awake) {
 function gust() {
   G.W.gust = 1.2; Snd.wind(1);
   logEv('gust');
-  const withHat = G.stacks.filter(s => s.awake && s.items.hat && !s.held && !hasFav(s) === false || (s.awake && s.items.hat && !s.held));
-  if (withHat.length && Math.random() < 0.5) {
-    const st = pick(withHat);
+  // 帽子は飛ばされない：みんなあわてて帽子を押さえる
+  for (const st of G.stacks) {
+    if (!st.awake || st.held || !st.items.hat) continue;
+    const it = st.items.hat;
     setTimeout(() => {
-      if (!st.items.hat) return;
-      const it = detachItem(st, 'hat');
-      it.z = st.y - st.L.top; tossItem(it, rand(150, 250), rand(20, 60), rand(140, 200));
-      emote(st, 'surprise', 0.9, { force: true });
-      st.reachDir = 1;
-      setTimeout(() => { if (!st.items.hat) emote(st, 'reach', 2.4, { force: true }); }, 900);
-      setTimeout(() => { if (!st.items.hat) { emote(st, 'sad', 3, { force: true }); st.bubble = { icon: { t: 'hat', v: it.v }, t: 0, dur: 3 }; } }, 3300);
-      logEv('hat blown ' + st.id);
-    }, 1100);
+      if (st.items.hat !== it) return;
+      it.tilt = 0.35; st.A.hatHop = 1; st.A.hatV = 120;
+      st.reachDir = -1;
+      emote(st, hasArms(st) ? 'reach' : 'surprise', 1.4, { force: true });
+      setTimeout(() => { it.tilt = 0; if (G.stacks.includes(st)) emote(st, 'laugh', 1.4, { force: true }); }, 1500);
+    }, 400 + Math.random() * 900);
   }
   for (const st of G.stacks) if (isBall(st) && st.parts[0].s < 70 && Math.random() < 0.7) { st.vx += rand(120, 200); st.vy += rand(-20, 20); }
   for (const st of G.stacks) if (st.awake && Math.random() < 0.5) setTimeout(() => emote(st, Math.random() < 0.5 ? 'surprise' : 'giggle', 1.2), Math.random() * 1500);

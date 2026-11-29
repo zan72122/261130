@@ -309,10 +309,12 @@ function flakeSprite(kind) {
   return c;
 }
 // 結晶の形
-function crystalSprite() {
-  if (SP.crystal) return SP.crystal;
+function crystalSprite(dim) {
+  const key = dim ? 'crystalD' : 'crystal';
+  if (SP[key]) return SP[key];
   const S = 64, c = mkCanvas(S, S), g = c.getContext('2d');
-  g.translate(S / 2, S / 2); g.strokeStyle = 'rgba(255,255,255,0.95)'; g.lineCap = 'round';
+  g.translate(S / 2, S / 2); g.strokeStyle = dim ? 'rgba(96,112,166,0.95)' : 'rgba(255,255,255,0.98)'; g.lineCap = 'round';
+  if (!dim) { const gl = g.createRadialGradient(0, 0, 0, 0, 0, 30); gl.addColorStop(0, 'rgba(255,250,230,0.9)'); gl.addColorStop(0.35, 'rgba(255,245,215,0.35)'); gl.addColorStop(1, 'rgba(255,245,215,0)'); g.fillStyle = gl; g.fillRect(-32, -32, 64, 64); }
   for (let i = 0; i < 6; i++) {
     g.save(); g.rotate(i / 6 * TAU);
     g.lineWidth = 2.6; g.beginPath(); g.moveTo(0, 0); g.lineTo(0, -26); g.stroke();
@@ -321,6 +323,6 @@ function crystalSprite() {
     g.beginPath(); g.moveTo(0, -19); g.lineTo(-4, -24); g.moveTo(0, -19); g.lineTo(4, -24); g.stroke();
     g.restore();
   }
-  SP.crystal = c;
+  SP[key] = c;
   return c;
 }

@@ -87,12 +87,19 @@ function serve() {
   const after3 = await sample();
   ok('tap ground: new snowball persists 3s', newBall && still && Math.abs(still.x - newBall.x) < 30, { before: nBefore, after: s1.stacks.length, ball: newBall, after3s: still, screenDiff: +diff(before, after3).toFixed(2) });
 
-  // ---- 3. タップ：荷車 → 帽子が飛び出して地面に残る
+  // ---- 3. タップ：荷車 → 帽子が雪だるまへ飛んでいき、頭に乗る（途中が見える）
   await tap(480, 640);
-  await page.waitForTimeout(3200);
+  await page.waitForTimeout(300);
+  const flying = await page.evaluate(() => window.__snow.G.items.filter(i => i.state === 'homing').map(i => ({ kind: i.kind, x: Math.round(i.hx), y: Math.round(i.hy) })));
+  await page.waitForTimeout(1800);
+  const s2a = await summary();
+  const sl1 = s2a.stacks.find(s => s.id === 1);
+  await page.waitForTimeout(3000);
   const s2 = await summary();
-  const hat = s2.items.find(i => i.kind === 'hat');
-  ok('tap cart: hat pops out and stays 3s', hat && hat.state === 'ground', { items: s2.items });
+  const sl1b = s2.stacks.find(s => s.id === 1);
+  ok('tap cart: hat visibly flies onto the snowman head and stays 3s', flying.length === 1 && flying[0].kind === 'hat' && sl1.items.includes('hat') && sl1.awake && sl1b.items.includes('hat'),
+    { inFlight: flying, snowman: sl1, after3s: sl1b });
+  await page.screenshot({ path: path.join(OUT, '01b_hat_on.png') });
 
   // ---- 4. ドラッグ：地面から雪玉を作って転がす → 大きくなり、跡が残る
   const depth0 = await page.evaluate(() => window.__snow.depthSum());
@@ -122,18 +129,46 @@ function serve() {
   const built2 = s4b.stacks.find(s => s.id === big.id);
   ok('drag: stack ball onto ball -> snowman persists 3s', built && built.parts.length === 2 && built2 && built2.parts.length === 2, { snowman: built2 });
 
-  // ---- 6. ドラッグ：荷車から帽子を眠る雪だるまへ → 目を覚まし、帽子が残る
-  const sleeper = s4b.stacks.find(s => s.id === 1);
+  // ---- 6. ドラッグ：木箱からマフラーを雪だるまへ → 首に巻きつき、残る
   const sl = await page.evaluate(() => { const st = window.__snow.G.stacks.find(s => s.id === 1); return { cx: st.L.head.cx, cy: st.L.head.cy, ry: st.L.head.ry }; });
-  await drag([[500, 620], [420, 760], [sl.cx, sl.cy - sl.ry * 0.2 + 46]], 12, 250);
-  await page.waitForTimeout(1500);
+  await drag([[1800, 840], [1200, 900], [sl.cx + 40, sl.cy + sl.ry * 0.8 + 46]], 12, 250);
+  await page.waitForTimeout(1200);
   const s5 = await summary();
   const woke = s5.stacks.find(s => s.id === 1);
   await page.waitForTimeout(3000);
   const s5b = await summary();
   const woke2 = s5b.stacks.find(s => s.id === 1);
-  ok('drag hat onto sleeping snowman: wakes, hat stays 3s', !sleeper.awake && woke.awake && woke.items.includes('hat') && woke2.items.includes('hat'), { before: sleeper.awake, after: woke2 });
-  await page.screenshot({ path: path.join(OUT, '03_dressed.png') });
+  ok('drag scarf from crate onto snowman: wraps on, stays 3s', woke.items.includes('scarf') && woke2.items.includes('scarf'), { after: woke2 });
+
+  // ---- 6b. 段階：丸太×2・袋・バケツをタップ → 腕・鼻・ボタンが付き、6つの結晶がそろって完成
+  const dc = () => page.evaluate(() => { const st = window.__snow.G.stacks.find(s => s.id === 1); return { count: dressCount(st), complete: !!st.complete, items: Object.keys(st.items).filter(k => k === 'buttons' ? st.items.buttons.length : st.items[k]) }; });
+  const stages = [await dc()];
+  for (const [x, y] of [[150, 640], [150, 640], [1040, 690], [1118, 770]]) { await tap(x, y); await page.waitForTimeout(1500); stages.push(await dc()); }
+  await page.waitForTimeout(800);
+  await page.screenshot({ path: path.join(OUT, '03_complete.png') });
+  await page.waitForTimeout(3000);
+  const stEnd = await dc();
+  ok('staged dressing: count rises step by step to 6 (complete) and stays', stages.every((s, i) => i === 0 || s.count > stages[i - 1].count) && stEnd.count === 6 && stEnd.complete,
+    { stages: stages.map(s => s.count), final: stEnd });
+
+  // ---- 6c. タップ対象ごとの即時反応（0.3秒以内）
+  const react = {};
+  const hat = await page.evaluate(() => { const st = window.__snow.G.stacks.find(s => s.id === 1); const L = st.L; return [L.head.cx - L.head.rx * 0.55, L.head.cy - L.head.ry * 0.6]; });
+  await tap(hat[0], hat[1]); await page.waitForTimeout(150);
+  react.hat = await page.evaluate(() => { const A = window.__snow.G.stacks.find(s => s.id === 1).A; return { hatHop: +A.hatHop.toFixed(1), spin: +(A.hatSpin || 0).toFixed(2) }; });
+  await page.waitForTimeout(1200);
+  await tap(1434, 470); await page.waitForTimeout(150);
+  react.window = await page.evaluate(() => ({ cat: CR.cat.state, paws: CR.cat.paws.length, light: +G.prog.decor.window.toFixed(2) }));
+  await page.waitForTimeout(800);
+  await tap(1768, 640); await page.waitForTimeout(300);
+  react.door = await page.evaluate(() => ({ open: !!D.door, t: D.door ? +D.door.t.toFixed(2) : null }));
+  await page.waitForTimeout(900);
+  const fx0 = await page.evaluate(() => G.fx.filter(f => f.type === 'crystal').length);
+  await tap(900, 60); await page.waitForTimeout(150);
+  react.sky = await page.evaluate(n => ({ crystals: G.fx.filter(f => f.type === 'crystal').length - n }), fx0);
+  await tap(1616, 120); await page.waitForTimeout(250);
+  react.chimney = await page.evaluate(() => ({ smoke: G.fx.filter(f => f.type === 'smoke' && f.a > 2).length }));
+  ok('each tap target reacts immediately and differently', react.hat.hatHop > 0 && (react.window.cat === 'paw' || react.window.paws > 0) && react.door.open && react.sky.crystals > 0 && react.chimney.smoke > 0, react);
 
   // ---- 7. タップ：雪だるまをなでる → なでた跡が残る
   const marks0 = await page.evaluate(() => window.__snow.G.stacks.find(s => s.id === 1).parts[0].marks.length);
@@ -160,6 +195,8 @@ function serve() {
   const log1 = await page.evaluate(() => window.__snow.G.log.length);
   const d1 = await page.evaluate(() => window.__snow.depthSum());
   const firstLast = +diff(idleShots[0], idleShots[7]).toFixed(2);
+  const keep = await dc();
+  ok('idle 35s: decorations stay attached', keep.count === 6 && keep.complete, keep);
   ok('idle 35s: screen keeps changing', diffs.every(d => d > 0.3) && t1 - t0 > 30, { simSeconds: +(t1 - t0).toFixed(1), diffsEvery5s: diffs, firstVsLast: firstLast, worldEvents: log1 - log0, groundSnowChange: +(d1 - d0).toFixed(2) });
 
   // ---- 9. 放置後も操作できる

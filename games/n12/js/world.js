@@ -367,7 +367,7 @@ function updateFx(dt) {
       case 'smoke': f.x += (f.vx + G.W.wind * 60 + G.W.gust * 120) * dt; f.y += f.vy * dt; f.size += dt * 14; break;
       case 'heart': case 'note': case 'bubble': case 'zz':
         f.x += (f.vx + Math.sin(f.t * 3 + f.size) * 14) * dt; f.y += f.vy * dt; break;
-      case 'spark': case 'burst': case 'anger': case 'swirl': case 'star': break;
+      case 'spark': case 'burst': case 'anger': case 'swirl': case 'star': case 'tapring': break;
       case 'shoot': f.x += f.vx * dt; f.y += f.vy * dt; break;
     }
     if (f.t < f.life) keep.push(f);
@@ -476,6 +476,11 @@ function drawFx(ctx, layer) {
         ctx.drawImage(f.type === 'crystal' ? crystalSprite() : flakeSprite(1), -s, -s, s * 2, s * 2);
         ctx.restore(); break;
       }
+      case 'tapring': {
+        ctx.strokeStyle = 'rgba(255,255,255,' + (0.85 * (1 - k)) + ')'; ctx.lineWidth = 4 * (1 - k) + 1;
+        ctx.beginPath(); ctx.ellipse(f.x, f.y, f.size * (0.4 + k * 1.2), f.size * (0.4 + k * 1.2) * 0.75, 0, 0, TAU); ctx.stroke();
+        break;
+      }
       case 'shoot': {
         ctx.strokeStyle = 'rgba(255,250,230,' + (1 - k) + ')'; ctx.lineWidth = 2.5;
         ctx.beginPath(); ctx.moveTo(f.x, f.y); ctx.lineTo(f.x - f.vx * 0.12, f.y - f.vy * 0.12); ctx.stroke();
@@ -488,8 +493,8 @@ function drawFx(ctx, layer) {
 // ---------------------------------------------------------------- 降雪
 function flakesInit() {
   G.flakes = [];
-  for (let i = 0; i < 360; i++) {
-    const z = i < 200 ? 0 : (i < 330 ? 1 : 2);
+  for (let i = 0; i < 400; i++) {
+    const z = i < 200 ? 0 : (i < 360 ? 1 : 2);
     G.flakes.push({ x: Math.random() * W, y: Math.random() * H, z, u: Math.random(), ph: Math.random() * TAU,
       s: z === 0 ? 1.2 + Math.random() * 1.4 : (z === 1 ? 3 + Math.random() * 3.5 : 12 + Math.random() * 16),
       v: z === 0 ? 34 + Math.random() * 18 : (z === 1 ? 62 + Math.random() * 30 : 120 + Math.random() * 60) });
@@ -514,7 +519,7 @@ function updateFlakes(dt) {
 }
 function drawFlakes(ctx, layer) {
   const W_ = G.W;
-  const act = clamp(W_.snow * 0.85 + W_.heavy * 0.5 + 0.04, 0.04, 1.2);
+  const act = clamp(W_.snow * 1.0 + W_.heavy * 0.5 + 0.05, 0.05, 1.25);
   const fl1 = flakeSprite(1), fl2 = flakeSprite(2);
   for (const f of G.flakes) {
     const lz = layer === 'back0' ? 0 : (layer === 'back' ? 1 : 2);
