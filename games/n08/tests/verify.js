@@ -96,7 +96,7 @@ function check(name, ok, detail) { results.push({ name, ok: !!ok, detail }); if 
   const drag = async (pts) => { let [x, y] = S(pts[0][0], pts[0][1]); await page.mouse.move(x, y); await page.mouse.down(); for (let i = 1; i < pts.length; i++) { [x, y] = S(pts[i][0], pts[i][1]); await page.mouse.move(x, y, { steps: 12 }); } await page.mouse.up(); };
   // 3a drag a frog to a different puddle
   await grounded();
-  const fd = await page.evaluate(() => { const f = N8.actors.find((a) => a.type === 'frog' && a.state !== 'air' && a.state !== 'held'); f.state = 'sit'; f.z = 0; f.taps = []; const ps = N8.debug.puddleScreen(); const tgt = ps.find((p) => Math.hypot(p.x - f.x, p.y - f.y) > 250) || ps[1]; return { id: f.id, x: f.x, y: f.y - 30 * f.s, tx: tgt.x, ty: tgt.y }; });
+  const fd = await page.evaluate(() => { const f = N8.actors.find((a) => a.type === 'frog' && a.state !== 'air' && a.state !== 'held'); f.state = 'sit'; f.z = 0; f.taps = []; f.actT = 99; f.reactT = 99; f.idleT = 0; const ps = N8.debug.puddleScreen(); const tgt = ps.find((p) => Math.hypot(p.x - f.x, p.y - f.y) > 250) || ps[1]; return { id: f.id, x: f.x, y: f.y - 30 * f.s, tx: tgt.x, ty: tgt.y }; });
   await drag([[fd.x, fd.y], [(fd.x + fd.tx) / 2, (fd.y + fd.ty) / 2 - 60], [fd.tx, fd.ty - 40]]);
   await page.waitForTimeout(3000);
   const fd2 = await page.evaluate((id) => { const f = N8.actors.find((a) => a.id === id); return { x: f.x, y: f.y, state: f.state }; }, fd.id);

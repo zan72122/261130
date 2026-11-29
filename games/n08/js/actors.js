@@ -223,7 +223,7 @@
       }
       return 'none';
     }
-    pick() { if (this.state === 'air') return false; this.state = 'held'; this.ride = null; this.setEmo('surprised', 0.7); this.after = { t: 0.8, f: () => this.setEmo('happy', 5) }; A.croak(this.voice + 7, 'surprised', panOf(this.x)); return true; }
+    pick() { if (this.ride) { this.ride.rider = null; } this.jump = null; this.z = 0; this.state = 'held'; this.ride = null; this.setEmo('surprised', 0.7); this.after = { t: 0.8, f: () => this.setEmo('happy', 5) }; A.croak(this.voice + 7, 'surprised', panOf(this.x)); return true; }
     drop(x, y) {
       this.x = x; this.y = Math.max(345, y); this.state = 'air';
       const h = 60;
