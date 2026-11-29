@@ -157,6 +157,7 @@
     gest(g, dur) { this.gesture = g; this.gestT = dur || 2; }
     inWater() { return N8.isWater(this.x, this.y); }
     jumpTo(tx, ty, h, dur, then) {
+      if (this.pad) { this.pad.frog = null; this.pad = null; }
       this.jump = { x0: this.x, y0: this.y, x1: tx, y1: ty, h: h || 90, t: 0, d: dur || 0.7, then };
       this.state = 'air'; this.dir = tx >= this.x ? 1 : -1; this.squash = 0.6;
     }
@@ -173,6 +174,15 @@
     }
     land() {
       const j = this.jump; this.jump = null; this.z = 0; this.squash = 0.7;
+      const pad = N8.padNear && N8.padNear(this.x, this.y, 34 * this.s + 12);
+      if (pad && pad.grow > 0.6) {
+        this.state = 'sit'; this.pad = pad; pad.frog = this; this.x = pad.x; this.y = pad.y - 1;
+        N8.drop(pad.x, pad.y, 9 * this.s, 0.5, 0.1); A.pat(0.4, panOf(this.x));
+        this.setEmo('joy', 2); this.singT = 0.5; const Z = N8.zoneById(pad.zone); A.croak(Z.notes[0] - 12, 'sing', panOf(this.x), true);
+        N8.icon('heart', this.x, this.y - 70 * this.s); N8.discover('frog:pad:' + pad.zone, true);
+        if (j && j.then) j.then(this);
+        return;
+      }
       if (this.inWater()) {
         const p = N8.puddleAt(this.x, this.y);
         N8.drop(this.x, this.y, 10 * this.s, 1.3, 0.8); N8.splash(this.x, this.y, 0.9);
@@ -223,7 +233,7 @@
       }
       return 'none';
     }
-    pick() { if (this.ride) { this.ride.rider = null; } this.jump = null; this.z = 0; this.state = 'held'; this.ride = null; this.setEmo('surprised', 0.7); this.after = { t: 0.8, f: () => this.setEmo('happy', 5) }; A.croak(this.voice + 7, 'surprised', panOf(this.x)); return true; }
+    pick() { if (this.pad) { this.pad.frog = null; this.pad = null; } if (this.ride) { this.ride.rider = null; } this.jump = null; this.z = 0; this.state = 'held'; this.ride = null; this.setEmo('surprised', 0.7); this.after = { t: 0.8, f: () => this.setEmo('happy', 5) }; A.croak(this.voice + 7, 'surprised', panOf(this.x)); return true; }
     drop(x, y) {
       this.x = x; this.y = Math.max(345, y); this.state = 'air';
       const h = 60;
@@ -251,6 +261,7 @@
       this.sac = lerp(this.sac, tgtSac, 0.2);
       if (this.singT > 0) this.singT -= dt;
       if (this.dive > 0) this.dive -= dt;
+      if (this.pad) { if (this.state === 'sit' || this.state === 'sleep' || this.state === 'sulk') { this.x = this.pad.x; this.y = this.pad.y - 1 + (this.pad.bob || 0) * 0.5; } else { this.pad.frog = null; this.pad = null; } }
       switch (this.state) {
         case 'air': {
           const j = this.jump; j.t += dt; const f = clamp(j.t / j.d, 0, 1);
@@ -524,6 +535,16 @@
         }
         if (this.t > this.stay) { this.phase = 'leave'; this.tx = -80; this.ty = 470; this.speed = 60; m.setEmo('happy', 2); A.quack(0.7, 'happy', panOf(m.x)); }
       } else if (this.phase === 'leave') { if (m.x < -40) this.alive = false; }
+      if (this.seekPoint) {
+        const S = this.seekPoint; S.t -= dt; this.tx = S.x; this.ty = S.y; this.speed = 85;
+        if (this.phase === 'leave') { this.phase = 'swim'; this.stay = this.t + 25; }
+        if (Math.hypot(m.x - S.x, m.y - S.y) < 26 || S.t < 0) {
+          this.seekPoint = null; this.speed = 55; if (this.phase === 'arrive') this.phase = 'swim';
+          const Z = N8.zoneAt(m.x, m.y);
+          this.kids.forEach((k, i) => N8.later(0.2 + i * 0.25, () => { if (k.swim) { k.flipT = 1.4; N8.addFlot('bubble', k.x, k.y, { s: 1 }); N8.drop(k.x, k.y, 6 * k.s, 0.4, 0.2); } A.water(Z.notes[i % Z.notes.length] - 12, 0.35, { timbre: Z.inst, pan: panOf(k.x) }); }));
+          m.setEmo('happy', 2); A.quack(0.8, 'happy', panOf(m.x)); N8.discover('ducks:dabble:' + Z.id, true);
+        }
+      }
       if (this.protect > 0) { this.protect -= dt; m.flap = 1; m.setEmo('surprised', 0.5); }
       if (this.huddle > 0) this.huddle -= dt;
       m.update(dt); this.kids.forEach((k) => k.update(dt));
@@ -544,6 +565,12 @@
     }
     get s() { return pscale(this.y); }
     update(dt) {
+      if (this.state === 'hop') {
+        const h = this.hop; h.t += dt; const f = clamp(h.t / h.d, 0, 1);
+        this.x = lerp(h.x0, h.x1, f); this.y = lerp(h.y0, h.y1, f); this.z = Math.sin(f * Math.PI) * 80; this.rot += dt * 5; this.sway += dt * 6;
+        if (f >= 1) { this.z = 0; this.hop = null; if (N8.isWater(this.x, this.y)) { this.state = 'float'; N8.drop(this.x, this.y, 5 * this.s, 0.3); N8.playAt(this.x, this.y, 0.35, 'leaf'); } else this.state = 'ground'; }
+        return;
+      }
       if (this.state === 'fall') {
         this.sway += dt * 3; this.z -= 60 * dt; this.x += Math.sin(this.sway) * 40 * dt + (N8.weather ? N8.weather.wind * 120 * dt : 0); this.rot += Math.cos(this.sway) * dt * 2;
         if (this.z <= 0) { this.z = 0; if (N8.isWater(this.x, this.y)) { this.state = 'float'; N8.drop(this.x, this.y, 5 * this.s, 0.25); N8.playAt(this.x, this.y, 0.25, 'leaf'); } else this.state = 'ground'; }
@@ -574,9 +601,9 @@
         this.alive = false; a.hat = this.col === '#c99f45' ? 2 : 1; a.setEmo('love', 3); a.gest('hatHold', 1.2); A.croak(a.voice + 5, 'happy', panOf(a.x)); N8.icon('heart', a.x, a.y - 80 * a.s); N8.discover('leaf:hat'); return;
       }
     }
-    params() { return { x: this.x, y: this.y - this.z, s: this.s, rot: this.rot, col: this.col, size: this.size, soak: this.soak, alpha: this.alpha, flat: this.state === 'fall' ? 0.4 + Math.abs(Math.sin(this.sway)) * 0.5 : 0.55 }; }
+    params() { return { x: this.x, y: this.y - this.z, s: this.s, rot: this.rot, col: this.col, size: this.size, soak: this.soak, alpha: this.alpha, flat: this.state === 'fall' || this.state === 'hop' ? 0.4 + Math.abs(Math.sin(this.sway)) * 0.5 : 0.55 }; }
     draw(ctx) { if (this.state === 'held') { const P = this.params(); P.flat = 0.8; SPR.leaf(ctx, P); return; } SPR.leaf(ctx, this.params()); }
-    drawRefl(ctx) { if (this.state === 'fall' && this.z > 4) { const P = this.params(); ctx.save(); ctx.translate(0, 2 * this.y); ctx.scale(1, -1); P.y = this.y + this.z; SPR.leaf(ctx, P); ctx.restore(); } }
+    drawRefl(ctx) { if ((this.state === 'fall' || this.state === 'hop') && this.z > 4) { const P = this.params(); ctx.save(); ctx.translate(0, 2 * this.y); ctx.scale(1, -1); P.y = this.y + this.z; SPR.leaf(ctx, P); ctx.restore(); } }
     hit(x, y) { const s = this.s * this.size * 2 + 14; return Math.abs(x - this.x) < s && Math.abs(y - (this.y - this.z)) < s * 0.7; }
   }
   N8.Leaf = Leaf;
@@ -586,6 +613,7 @@
     update(dt) {
       this.t += dt; this.age += dt;
       if (this.state === 'held') return;
+      if (this.target) { const T = this.target; T.t -= dt; const dx = T.x - this.x, dy = T.y - this.y, d = Math.hypot(dx, dy); if (d > 15) { this.vx += dx / d * 70 * dt; this.vy += dy / d * 70 * dt; } if (T.t < 0 || d < 15) { this.target = null; N8.discover('boat:arrive', true); } }
       const w = N8.waveAt(this.x, this.y);
       this.vx += -w.sx * 3200 * dt + (N8.weather ? N8.weather.wind * 30 : 0) * dt; this.vy += -w.sy * 1600 * dt;
       this.vx *= Math.pow(0.5, dt); this.vy *= Math.pow(0.5, dt);
@@ -631,7 +659,7 @@
         const sp = this.state === 'flee' ? 420 : 260;
         if (d > 4) { this.x += dx / d * Math.min(sp * dt, d); this.y += dy / d * Math.min(sp * dt, d); this.dir = dx >= 0 ? 1 : -1; }
         this.z = lerp(this.z, tz, dt * 1.8);
-        if (this.state === 'flyIn' && d < 6 && this.z < 3) { this.state = 'stand'; this.fly = false; this.z = 0; this.setEmo('happy', 1); A.chirp([67, 72, 74], panOf(this.x)); }
+        if (this.state === 'flyIn' && d < 6 && this.z < 3) { this.state = 'stand'; this.fly = false; this.z = 0; this.setEmo('happy', 1); A.chirp([67, 72, 74], panOf(this.x)); if (this.bathNext && N8.isWater(this.x, this.y)) { this.bathNext = false; this.state = 'bathe'; this.actT = rand(2.5, 4); A.splash(0.4, panOf(this.x)); N8.discover('robin:bath'); } }
         if ((this.state === 'flyOut') && d < 10) this.alive = false;
         if (this.state === 'flee' && d < 10) { this.state = 'perch'; this.perchT = rand(3, 5); }
         return;
@@ -687,6 +715,15 @@
       if (this.peekT > 0) { this.peekT -= dt; this.out = lerp(this.out, 0.35, dt * 3); if (this.peekT <= 0) this.emo = rain > 0.2 ? 'happy' : 'neutral'; return; }
       this.out = lerp(this.out, 1, dt * 1.5);
       this.stalk = 0.85 + Math.sin(this.t * 2) * 0.15;
+      if (this.goal || this.atWater) {
+        if (this.goal) {
+          const dx = this.goal[0] - this.x, dy = this.goal[1] - this.y, d = Math.hypot(dx, dy) || 1, sp = 20 * this.s * dt;
+          if (d < 8 || N8.isWater(this.x + dx / d * 12, this.y + dy / d * 5)) { this.goal = null; this.atWater = 30; this.emo = 'happy'; A.pop(panOf(this.x)); N8.discover('snail:visit', true); }
+          else { this.x += dx / d * sp; this.y += dy / d * sp; this.dir = dx < 0 ? -1 : 1; }
+          if (Math.hypot(this.x - this.lastTrail[0], this.y - this.lastTrail[1]) > 10) { decals.push({ k: 'trail', x: this.lastTrail[0], y: this.lastTrail[1], x2: this.x - this.dir * 14 * this.s, y2: this.y, life: 60, max: 60 }); this.lastTrail = [this.x - this.dir * 14 * this.s, this.y]; }
+        } else { this.atWater -= dt; if (this.atWater <= 0) this.alive = false; }
+        return;
+      }
       const sp = this.speed * (1 + rain * 1.5) * this.s;
       this.x += this.dir * sp * dt;
       this.y = this.side === 'L' ? GEO.leftCurbY(this.x) - 2 : GEO.rightCurbY(this.x) - 3;
@@ -719,6 +756,24 @@
       this.mouth *= Math.pow(0.05, dt);
       this.tail = Math.sin(this.t * (this.emo === 'angry' ? 7 : 1.6)) * (this.emo === 'angry' ? 1.5 : 1);
       const at = N8.attention; this.lookX = lerp(this.lookX, clamp((at.x - this.x) / 200, -1, 1), 0.05);
+      if (this.visit) {
+        const V = this.visit; V.t += dt;
+        if (V.phase === 'go' || V.phase === 'back') {
+          const tx = V.phase === 'go' ? V.x : V.home[0], ty = V.phase === 'go' ? V.y : V.home[1];
+          const dx = tx - this.x, dy = ty - this.y, d = Math.hypot(dx, dy);
+          if (d > 3) { this.x += dx / d * Math.min(d, 95 * dt); this.y += dy / d * Math.min(d, 95 * dt); this.dir = dx < 0 ? -1 : 1; }
+          else if (V.phase === 'go') { V.phase = 'paw'; V.t = 0; } else { this.visit = null; this.state = 'sit'; }
+        } else if (V.phase === 'paw') {
+          if (V.t > 0.7 && !V.touched) {
+            V.touched = true; let wx = this.x, wy = this.y + 14;
+            for (let k = 0; k < 20 && !N8.isWater(wx, wy); k++) wy += 6;
+            if (N8.isWater(wx, wy)) { N8.drop(wx, wy, 7 * pscale(wy), 0.6, 0.2); N8.playAt(wx, wy, 0.5, 'cat'); }
+            this.setEmo('startle', 1); this.mouth = 1; A.meow('startle', panOf(this.x));
+          }
+          if (V.t > 2) { this.setEmo('happy', 2); V.phase = 'back'; N8.discover('cat:paw', true); }
+        }
+        return;
+      }
       if (this.state === 'walkIn' || this.state === 'leave') {
         const d = this.tx - this.x; this.x += Math.sign(d) * Math.min(Math.abs(d), 45 * dt); this.y = GEO.rightCurbY(this.x) - 10;
         this.dir = d < 0 ? -1 : 1;
@@ -760,9 +815,10 @@
       if (d > 5) { const sp = this.flee ? 600 : 160; this.x += dx / d * Math.min(d, sp * dt); this.y += dy / d * Math.min(d, sp * dt); this.dir = dx >= 0 ? 1 : -1; }
       else if (this.life > 0) {
         this.dipT -= dt; this.z = lerp(this.z, this.dipT < 0.3 ? 4 : 40, dt * 6);
-        if (this.dipT < 0) { if (N8.isWater(this.x, this.y)) { N8.drop(this.x, this.y, 3.5 * this.s, 0.3, 0.2); N8.playAt(this.x, this.y, 0.3, 'dragonfly'); } this.dipT = rand(0.8, 1.6); if (Math.random() < 0.6) this.pick(); }
+        if (this.dipT < 0) { if (N8.isWater(this.x, this.y)) { N8.drop(this.x, this.y, 3.5 * this.s, 0.3, 0.2); N8.playAt(this.x, this.y, 0.3, 'dragonfly'); } this.dipT = rand(0.8, 1.6); if (this.focus > 0) { this.tx += rand(-30, 30); this.ty += rand(-10, 10); } else if (Math.random() < 0.6) this.pick(); }
       }
       if (this.flee) { this.fleeT -= dt; if (this.fleeT < 0) this.flee = false; }
+      if (this.focus > 0) this.focus -= dt;
       if (this.life < 0 && this.x > 1500) this.alive = false;
     }
     tap() { this.flee = true; this.fleeT = 1.2; this.tx = this.x + rand(-300, 300); this.ty = clamp(this.y + rand(-200, 100), 420, 1000); return 'dragonflyDart'; }
@@ -782,7 +838,12 @@
     update(dt) {
       this.t += dt; this.life -= dt;
       this.alpha = Math.min(1, this.t * 1.5) * clamp(this.life / 3, 0, 1);
-      if (!this.held) this.x += this.vx * dt;
+      if (this.target) {
+        const T = this.target; T.t -= dt; this.x = lerp(this.x, T.x, Math.min(1, dt * 1.5)); this.dark = 1;
+        if (Math.random() < dt * 30) N8.rainDrop(this.x + rand(-55, 55), T.y + rand(-50, 50), rand(800, 1000));
+        if (Math.random() < dt * 6) N8.addWater(T.x + rand(-30, 30), T.y + rand(-15, 15), 40, 0.012);
+        if (T.t < 0) this.target = null;
+      } else if (!this.held) this.x += this.vx * dt;
       this.dark = lerp(this.dark, this.t > 1 && this.life > 2 ? 0.75 : 0.1, dt);
       if (this.t > 1 && this.life > 1.5) {
         this.rainAcc += dt * 22 * this.dark;
