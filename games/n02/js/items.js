@@ -509,7 +509,7 @@
     const A = [0, 0, 0, 0], B = [0, 0, 0, 0];
     for (const s of I.spoons) {
       I.spoonEnds(s, A, B);
-      if (A[3] < 0.02) continue;
+      if (A[3] < 0.02) { s.sx = undefined; continue; }
       s.sx = B[0]; s.sy = B[1]; s.ax = A[0]; s.ay = A[1];
       I.drawSpoon(ctx, s, A, B, M.clamp(A[3] * 5, 0, 1));
     }
