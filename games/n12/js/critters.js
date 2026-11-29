@@ -29,6 +29,12 @@ function perchPos(b) {
   if (P.kind === 'head') return [L.head.cx, L.head.cy - L.head.ry - 4, L.p * 1.6];
   b.perch = fencePerch(); return [b.perch.x, b.perch.y, 1];
 }
+function tapBird(b) {
+  b.loop = 1.2; Snd.chirp(b.x);
+  for (let i = 0; i < 3; i++) setTimeout(() => fx('note', b.x, b.y - 10, { vy: -50, vx: rand(-20, 20), life: 1.2, size: 14, col: '#c0504a' }), i * 150);
+  setTimeout(() => Snd.chirp(b.x), 300);
+  birdTakeOff(b, false);
+}
 function birdTakeOff(b, leave) {
   b.state = leave ? 'leave' : 'fly';
   b.t = 0;
@@ -51,6 +57,14 @@ function birdTakeOff(b, leave) {
 function updateBirds(dt) {
   for (const b of CR.birds) {
     b.t += dt; b.flap += dt * 22;
+    if (b.loop > 0) {
+      // くるっと宙返り
+      b.loop -= dt;
+      const a = (1.2 - b.loop) / 1.2 * TAU;
+      b.x += Math.cos(a) * 260 * dt * b.dir; b.y += -Math.sin(a) * 260 * dt;
+      b.vx = 0; b.vy = 0;
+      continue;
+    }
     if (b.state === 'fly' || b.state === 'leave') {
       let tx, ty;
       if (b.state === 'leave') { tx = b.dir > 0 ? W + 80 : -80; ty = 60; }
@@ -169,12 +183,14 @@ function updateHare(dt) {
       if (!G.stacks.includes(st) || !st.items.nose) { h.state = 'go'; hareChooseTarget(h); return; }
       if (h.t < 0.1) { emote(st, 'fear', 1.4); st.lookAt = h; st.lookT = 4; }
       if (h.t > 1.2 && h.t - dt <= 1.2) {
-        h.z = 30; Snd.munch(h.x);
-        st.items.nose.len = Math.max(0.25, st.items.nose.len - 0.35);
-        puff(st.L.head.cx + st.L.head.R * 0.3, st.L.head.cy, 3, 20 * st.L.p, { col: '#f3a057' });
-        emote(st, 'surprise', 0.8, { force: true });
-        setTimeout(() => emote(st, Math.random() < 0.5 ? 'angry' : 'sad', 2.2, { force: true }), 800);
-        logEv('nibble ' + st.id);
+        // くんくん匂いをかいで、鼻をつつく（にんじんは取らない）
+        h.z = 26; h.ear = 1; Snd.munch(h.x);
+        st.A.sqv = -1.5;
+        emote(st, 'surprise', 0.7, { force: true });
+        setTimeout(() => { if (G.stacks.includes(st)) emote(st, Math.random() < 0.5 ? 'laugh' : 'giggle', 1.6, { force: true }); }, 700);
+        h.mood = 'happy'; h.binky = 1;
+        for (let i = 0; i < 2; i++) fx('heart', h.x, h.y - 60 * persp(h.y), { vy: -40, life: 1.2, size: 9 });
+        logEv('sniff ' + st.id);
         milestone('nibble');
       }
       if (h.t > 2.2) { h.state = 'flee'; h.visits++; h.tx = h.x + h.dir * -600; h.ty = h.y + rand(-60, 60); h.dir *= -1; h.target = { kind: 'leave' }; }
@@ -189,12 +205,16 @@ function updateHare(dt) {
     }
   }
   if (h.binky) { h.binky = Math.max(0, h.binky - dt * 1.5); }
+  if (h.jump) { h.jump = Math.max(0, h.jump - dt * 1.8); if (h.state !== 'go' && h.state !== 'flee') h.z = Math.sin((1 - h.jump) * Math.PI) * 70; }
 }
 function tapHare() {
   const h = CR.hare; if (!h) return false;
-  h.binky = 1; h.z = 40; Snd.hop(h.x); Snd.emote('giggle', 30, h.x);
-  for (let i = 0; i < 3; i++) fx('heart', h.x, h.y - 60 * persp(h.y), { vy: -50, life: 1.2, size: 10 });
-  if (Math.random() < 0.5) { h.state = 'flee'; h.tx = h.dir > 0 ? W + 90 : -90; h.ty = h.y; h.target = { kind: 'leave' }; }
+  const again = G.t - (h.tapT || -9) < 3;
+  h.tapT = G.t;
+  h.binky = 1; h.jump = 1; h.ear = 1; Snd.hop(h.x); Snd.emote('giggle', 25, h.x);
+  for (let i = 0; i < 4; i++) fx('heart', h.x + rand(-20, 20), h.y - 70 * persp(h.y), { vy: -60, vx: rand(-20, 20), life: 1.3, size: 10 });
+  stampPrint(h.x, h.y, persp(h.y), 'hare', h.dir);
+  if (again) { h.state = 'flee'; h.dir = h.x < 960 ? -1 : 1; h.tx = h.dir > 0 ? W + 90 : -90; h.ty = h.y + rand(-40, 40); h.target = { kind: 'leave' }; }
   return true;
 }
 function drawHare(ctx) {
@@ -203,7 +223,7 @@ function drawHare(ctx) {
   const x = h.x, y = h.y - h.z * p;
   ctx.globalAlpha = 0.4; ctx.drawImage(softDot('#3e4c7c', 64, 0.45), x - 40 * p, h.y - 7 * p, 80 * p, 14 * p); ctx.globalAlpha = 1;
   ctx.save(); ctx.translate(x, y); ctx.scale(h.dir, 1);
-  if (h.binky > 0) ctx.rotate(Math.sin(h.binky * 12) * 0.3);
+  if (h.binky > 0) ctx.rotate(Math.sin(h.binky * 12) * 0.35 * h.binky);
   const stretch = h.z > 4 ? 1.15 : 1;
   // 後ろ足
   ctx.fillStyle = '#e3e7f0';
