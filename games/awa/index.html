@@ -1,0 +1,689 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>🫧</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
+html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#fdf6ee;touch-action:none}
+canvas{display:block;width:100%;height:100%;touch-action:none}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+(() => {
+'use strict';
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const TAU = Math.PI * 2;
+let W = 1024, H = 768, DPR = 1;
+
+function resize() {
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  W = window.innerWidth; H = window.innerHeight;
+  canvas.width = Math.round(W * DPR); canvas.height = Math.round(H * DPR);
+}
+window.addEventListener('resize', resize);
+window.addEventListener('orientationchange', () => setTimeout(resize, 80));
+resize();
+
+// --- 8 Distinct Foam Varieties (color, sheen, motif, size, sound timbre) ---
+const KINDS = [
+  { fill:'#fffdf9', shade:'#e9e4f2', rim:'#ffffff', tint:[255,252,248], style:'pearl',   r:[34,45], snd:'puku'  },
+  { fill:'#ffe4f0', shade:'#f5b5d1', rim:'#fff6fa', tint:[255,212,232], style:'heart',   r:[32,43], snd:'poko'  },
+  { fill:'#dcf6ff', shade:'#96daf4', rim:'#f4fdff', tint:[192,238,255], style:'ring',    r:[33,45], snd:'boko'  },
+  { fill:'#fff5fd', shade:'#d7c8ff', rim:'#ffffff', tint:[235,214,255], style:'rainbow', r:[37,49], snd:'kira'  },
+  { fill:'#fff7d2', shade:'#f5dc86', rim:'#fffdf0', tint:[255,242,190], style:'star',    r:[31,42], snd:'puku'  },
+  { fill:'#efe3ff', shade:'#c5adf2', rim:'#faf6ff', tint:[226,208,255], style:'double',  r:[33,44], snd:'shuwa' },
+  { fill:'#dcfcef', shade:'#98e3c5', rim:'#f2fff9', tint:[196,246,224], style:'speck',   r:[31,43], snd:'shuwa' },
+  { fill:'#ffe7da', shade:'#f6bc9c', rim:'#fff7f2', tint:[255,220,200], style:'pearl',   r:[33,45], snd:'poko'  }
+];
+let bag = [], lastKind = -1;
+function nextKind() {
+  if (!bag.length) {
+    bag = KINDS.map((_, i) => i);
+    for (let i = bag.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [bag[i], bag[j]] = [bag[j], bag[i]]; }
+    if (bag[bag.length - 1] === lastKind) [bag[0], bag[bag.length - 1]] = [bag[bag.length - 1], bag[0]];
+  }
+  return KINDS[lastKind = bag.pop()];
+}
+
+// --- Gentle WebAudio Synthesizer (unlocked on first gesture) ---
+let ac = null, master = null, noiseBuf = null;
+const SCALE = [261.63,293.66,329.63,392,440,523.25,587.33,659.25,783.99,880,1046.5,1174.66,1318.51,1567.98,1760];
+
+function unlockAudio() {
+  if (!ac) {
+    const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+    ac = new AC();
+    const comp = ac.createDynamicsCompressor(); comp.threshold.value = -16; comp.ratio.value = 4;
+    master = ac.createGain(); master.gain.value = 0.36;
+    master.connect(comp); comp.connect(ac.destination);
+    noiseBuf = ac.createBuffer(1, ac.sampleRate * 0.35, ac.sampleRate);
+    const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  }
+  if (ac && ac.state === 'suspended') ac.resume().catch(() => {});
+}
+function playTone(type, f0, f1, dur, vol, delay = 0) {
+  if (!ac || ac.state !== 'running') return;
+  const t = ac.currentTime + delay, o = ac.createOscillator(), g = ac.createGain();
+  o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(40, f1), t + dur);
+  g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g); g.connect(master); o.start(t); o.stop(t + dur + 0.02);
+}
+function playNoise(freq, q, dur, vol) {
+  if (!ac || ac.state !== 'running' || !noiseBuf) return;
+  const t = ac.currentTime, s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+  s.buffer = noiseBuf; f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = q;
+  g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + 0.015); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  s.connect(f); f.connect(g); g.connect(master); s.start(t); s.stop(t + dur + 0.02);
+}
+function playBubbleSound(snd, count) {
+  const step = Math.min(SCALE.length - 1, Math.floor(count * 0.48));
+  const lift = count > 28 ? Math.min(1.18, 1 + (count - 28) * 0.0035) : 1;
+  const b = SCALE[step] * lift * (0.985 + Math.random() * 0.03);
+  if (snd === 'puku') { playTone('sine', b * 0.72, b * 1.24, 0.13, 0.42); playTone('sine', b * 1.44, b * 2, 0.08, 0.12, 0.02); }
+  else if (snd === 'poko') { playTone('triangle', b * 0.82, b * 1.38, 0.12, 0.34); playTone('sine', b * 0.62, b * 1.05, 0.15, 0.28); }
+  else if (snd === 'boko') { playTone('sine', b * 0.64, b * 1.04, 0.11, 0.38); playTone('sine', b * 0.92, b * 1.36, 0.12, 0.28, 0.055); }
+  else if (snd === 'shuwa') { playTone('sine', b * 0.78, b * 1.28, 0.12, 0.34); playNoise(2300 + step * 110, 1.8, 0.14, 0.13); }
+  else { playTone('sine', b * 0.8, b * 1.32, 0.14, 0.36); playTone('sine', b * 2, b * 2.02, 0.26, 0.15, 0.03); playTone('sine', b * 2.5, b * 2.52, 0.22, 0.10, 0.07); }
+  playNoise(1150, 2.2, 0.10, 0.075);
+}
+const playMiniPop = (quiet) => { const f = 920 + Math.random() * 820; playTone('sine', f, f * 1.48, 0.045, quiet ? 0.045 : 0.14); };
+const playCharSound = (who) => who === 'duck'
+  ? (playTone('triangle', 620, 860, 0.09, 0.22), playTone('triangle', 660, 940, 0.10, 0.20, 0.11))
+  : (playTone('sine', 587.33, 880, 0.10, 0.22), playTone('sine', 880, 1174.66, 0.13, 0.20, 0.09));
+
+// --- World State (floor y = 0, upward is negative) ---
+const TUB = { left: -205, right: 255, rimY: -192, waterY: -154, bottomY: 0 };
+const FAUCET = { x: -242, y: -272, bounce: 0, bounceV: 0, spin: 0, spinV: 0, stream: 0, dripT: 1.4 };
+const cam = { cx: 10, cy: -165, spanW: 740, spanH: 470, scale: 1 };
+let time = 0, totalTaps = 0, tappedOnce = false, waterWaveAmp = 1;
+const waterTint = [165, 228, 248];
+const foams = [], miniBubbles = [], droplets = [], puddles = [], steam = [], sparkles = [], ripples = [];
+const clouds = [{ x: 180, y: -485, s: 1, v: 6.5 }, { x: 350, y: -435, s: 0.78, v: 4.5 }, { x: 265, y: -520, s: 0.62, v: 5.5 }];
+const bunny = { x: 108, y: -158, vx: 0, vy: 0, rot: 0, earL: 0, earR: 0, earLV: 0, earRV: 0, blink: 2.2, happy: 0, clap: 0, swimP: 0, idleT: 4.2, dir: -1 };
+const duck  = { x: -34, y: -156, vx: 0, vy: 0, rot: 0, wing: 0, blink: 3.1, happy: 0, swimP: 1.6, idleT: 5.5, dir: 1 };
+for (let i = 0; i < 14; i++) steam.push({ x: -170 + Math.random() * 390, y: -175 - Math.random() * 240, r: 18 + Math.random() * 28, vy: -14 - Math.random() * 14, phase: Math.random() * TAU, alpha: 0.1 + Math.random() * 0.14 });
+
+// --- Geometry & Particle Helpers ---
+function rrect(x, y, w, h, r) {
+  const rr = Math.min(r, w * 0.5, h * 0.5);
+  ctx.beginPath(); ctx.moveTo(x + rr, y);
+  ctx.arcTo(x + w, y, x + w, y + h, rr); ctx.arcTo(x + w, y + h, x, y + h, rr);
+  ctx.arcTo(x, y + h, x, y, rr); ctx.arcTo(x, y, x + w, y, rr); ctx.closePath();
+}
+const circ = (x, y, r) => { ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); };
+const ell  = (x, y, rx, ry, rot = 0) => { ctx.beginPath(); ctx.ellipse(x, y, rx, ry, rot, 0, TAU); };
+const worldToScreen = (wx, wy) => ({ x: W * 0.5 + (wx - cam.cx) * cam.scale, y: H * 0.54 + (wy - cam.cy) * cam.scale });
+const screenToWorld = (sx, sy) => ({ x: (sx - W * 0.5) / cam.scale + cam.cx, y: (sy - H * 0.54) / cam.scale + cam.cy });
+const faucetScale = () => { const px = 115 * cam.scale; return px < 108 ? 108 / Math.max(30, px) : 1; };
+const spoutPos = () => { const fs = faucetScale(); return { x: FAUCET.x + 80 * fs, y: FAUCET.y + 48 * fs }; };
+
+function addSparkle(x, y, type = 'star', color = '#fff7b2', size = 10) {
+  const a = Math.random() * TAU, sp = 22 + Math.random() * 74;
+  sparkles.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - (type === 'heart' ? 45 : 22), type, color, size, life: 0, maxLife: type === 'ring' ? 0.36 : 0.72 + Math.random() * 0.35, rot: Math.random() * TAU });
+}
+function addPuddle(x, y, rad, tint) {
+  const py = Math.max(8, Math.min(88, y));
+  for (const p of puddles) {
+    if (Math.hypot(p.x - x, (p.y - py) * 2.2) < p.rx + rad * 0.85) {
+      p.targetRx = Math.min(140, Math.hypot(p.targetRx, rad * 0.68)); p.targetRy = Math.min(34, p.targetRx * 0.25);
+      p.ripple = 1; p.alpha = Math.min(0.62, p.alpha + 0.08); return;
+    }
+  }
+  if (puddles.length > 44) puddles.shift();
+  puddles.push({ x, y: py, rx: rad * 0.4, ry: rad * 0.11, targetRx: Math.max(18, rad), targetRy: Math.max(5, rad * 0.25), alpha: 0.44, ripple: 1, tint: tint || [190,236,255], phase: Math.random() * TAU });
+}
+function spawnMini(x, y, r = 5 + Math.random() * 9, tint = null) {
+  if (miniBubbles.length > 75) miniBubbles.shift();
+  miniBubbles.push({ x, y, vx: (Math.random() - 0.5) * 32, vy: -32 - Math.random() * 44, r, phase: Math.random() * TAU, age: 0, life: 2.2 + Math.random() * 3.4, tint: tint || [220,245,255] });
+}
+function spawnDrop(x, y, vx, vy, tint) {
+  if (droplets.length > 90) droplets.shift();
+  droplets.push({ x, y, vx, vy, r: 2.5 + Math.random() * 2.4, floorY: 10 + Math.random() * 68, tint: tint || [195,238,255] });
+}
+
+// --- Core Tap Action: 1 Tap = +1 Foam Clump (never drops rapid taps!) ---
+function spawnFoamFromFaucet() {
+  tappedOnce = true; totalTaps++;
+  const kind = nextKind(), sp = spoutPos(), baseR = kind.r[0] + Math.random() * (kind.r[1] - kind.r[0]);
+  const lobeCount = 3 + ((Math.random() * 2) | 0), lobes = [];
+  for (let i = 0; i < lobeCount; i++) lobes.push({ ang: (i / lobeCount) * TAU + (Math.random() - 0.5) * 0.7, dist: 0.44 + Math.random() * 0.22, rr: 0.46 + Math.random() * 0.22 });
+  const f = {
+    x: sp.x + (Math.random() - 0.5) * 16, y: sp.y + 16,
+    vx: 42 + Math.random() * 145 + (foams.length > 8 ? (Math.random() - 0.38) * 145 : 0),
+    vy: 50 + Math.random() * 48,
+    r: baseR, scale: 0.16, scaleV: 7.4, weather: 1, kind, lobes,
+    wobbleP: Math.random() * TAU, wobbleA: 0.24,
+    spilled: false, floorY: 10 + Math.random() * 64, age: 0, nextPop: 1.8 + Math.random() * 4.5, hue: Math.random() * 360
+  };
+  foams.push(f);
+  for (let i = 0; i < 3; i++) waterTint[i] += (kind.tint[i] - waterTint[i]) * 0.045;
+  if (foams.length > 170) {
+    let idx = 0; for (let i = 1; i < 45; i++) if (foams[i].age > foams[idx].age) idx = i;
+    const old = foams.splice(idx, 1)[0];
+    if (foams[0]) foams[0].r = Math.min(58, foams[0].r + 1.5);
+    if (old.spilled) addPuddle(old.x, old.floorY, old.r * 0.9, old.kind.tint);
+  }
+  FAUCET.bounceV = -12; FAUCET.spinV = 15; FAUCET.stream = 1;
+  waterWaveAmp = Math.min(2.6, waterWaveAmp + 0.45);
+  ripples.push({ x: sp.x + 14, y: TUB.waterY, r: 6, maxR: 85, alpha: 0.7 });
+  for (let i = 0; i < 4; i++) addSparkle(sp.x + (Math.random() - 0.5) * 44, sp.y + 18 + (Math.random() - 0.5) * 28, kind.style === 'heart' && !i ? 'heart' : 'star', kind.style === 'rainbow' ? `hsl(${Math.random() * 360},95%,75%)` : '#fff9c4', 8 + Math.random() * 7);
+  if (Math.random() < 0.75) spawnMini(f.x + 10, f.y - 6, 5 + Math.random() * 8, kind.tint);
+
+  const mile = totalTaps % 6 === 0;
+  bunny.happy = Math.max(bunny.happy, mile ? 2.4 : 1.35); duck.happy = Math.max(duck.happy, mile ? 2.2 : 1.25);
+  bunny.vy = Math.min(bunny.vy, mile ? -185 : -95); bunny.earLV -= 7; bunny.earRV += 7;
+  duck.vy  = Math.min(duck.vy,  mile ? -160 : -80); duck.wing = 1;
+  if (mile) {
+    addSparkle(bunny.x, bunny.y - 54, 'heart', '#ff9cc2', 13); addSparkle(duck.x, duck.y - 36, 'star', '#ffe47a', 12);
+    spawnMini(bunny.x, bunny.y - 45, 9, [255, 220, 240]); playCharSound(Math.random() < 0.5 ? 'bunny' : 'duck');
+  }
+  playBubbleSound(kind.snd, foams.length);
+}
+
+function sampleSurfaceY(x) {
+  let topY = (x > TUB.left + 15 && x < TUB.right - 15) ? TUB.waterY : 12;
+  for (let i = 0; i < foams.length; i++) {
+    const f = foams[i], er = f.r * f.scale * f.weather, dx = Math.abs(f.x - x);
+    if (dx < er * 1.15) { const h = f.y - Math.sqrt(Math.max(0, er * er - dx * dx * 0.6)) * 0.78; if (h < topY) topY = h; }
+  }
+  return topY;
+}
+
+// --- Continuous Physics Simulation ---
+function update(dt) {
+  time += dt;
+  waterWaveAmp += (1 - waterWaveAmp) * Math.min(1, dt * 1.6);
+  for (const cl of clouds) { cl.x += cl.v * dt; if (cl.x > 520) cl.x = 120; }
+
+  FAUCET.bounceV += (-FAUCET.bounce * 190 - FAUCET.bounceV * 14) * dt; FAUCET.bounce += FAUCET.bounceV * dt;
+  FAUCET.spin += FAUCET.spinV * dt; FAUCET.spinV *= Math.exp(-dt * 5.2); FAUCET.stream = Math.max(0, FAUCET.stream - dt * 2.4);
+  if ((FAUCET.dripT -= dt) <= 0) {
+    FAUCET.dripT = 2.4 + Math.random() * 1.6; const sp = spoutPos();
+    spawnDrop(sp.x, sp.y + 4, (Math.random() - 0.5) * 6, 35, [170, 232, 255]);
+    if (foams.length < 2) { ripples.push({ x: sp.x, y: TUB.waterY, r: 4, maxR: 52, alpha: 0.55 }); playTone('sine', 520, 1080, 0.065, 0.06); }
+  }
+
+  const wind = Math.sin(time * 0.55) * 14 + Math.cos(time * 0.23) * 8;
+  for (const s of steam) {
+    s.y += s.vy * dt; s.x += (wind + Math.sin(time * 1.1 + s.phase) * 9) * dt;
+    if (s.y < cam.cy - cam.spanH * 0.75) {
+      s.y = TUB.waterY - 12 - Math.random() * Math.min(260, foams.length * 4);
+      s.x = TUB.left + 20 + Math.random() * (TUB.right - TUB.left - 40);
+      if (foams.length > 14 && Math.random() < 0.45) { const pk = foams[(Math.random() * foams.length) | 0]; s.x = pk.x; s.y = pk.y - pk.r * 0.5; }
+    }
+  }
+
+  const n = foams.length, fs = faucetScale();
+  for (let i = 0; i < n; i++) {
+    const f = foams[i]; f.age += dt;
+    f.scaleV += ((1 - f.scale) * 145 - f.scaleV * 11) * dt; f.scale = Math.max(0.1, f.scale + f.scaleV * dt);
+    f.wobbleA *= Math.exp(-dt * 2.4);
+    const er = f.r * f.scale * f.weather, wave = Math.sin(time * 2.1 + f.x * 0.025) * 3.5 * waterWaveAmp;
+
+    if (!f.spilled) {
+      const floatY = TUB.waterY + wave - er * 0.3;
+      if (f.y > floatY) { f.vy += (floatY - f.y) * 20 * dt; f.vy *= Math.exp(-dt * 4.5); } else f.vy += 170 * dt;
+      if (n <= 4) f.vx += (25 - f.x) * 0.38 * dt;
+      else if (f.y < TUB.rimY - 2 && n > 9) f.vx += (f.x < 25 ? -36 : 36) * dt; // Creamy overflow spread past rim!
+      if (f.y > TUB.rimY - er * 0.15) {
+        if (f.x < TUB.left + er * 0.65) { f.x = TUB.left + er * 0.65; f.vx = Math.abs(f.vx) * 0.3; }
+        else if (f.x > TUB.right - er * 0.65) { f.x = TUB.right - er * 0.65; f.vx = -Math.abs(f.vx) * 0.3; }
+      } else if (f.x < TUB.left + 12 || f.x > TUB.right - 12 || (n > 14 && f.y < TUB.rimY - 38 && Math.random() < dt * 0.22)) {
+        f.spilled = true; f.vx += (f.x < 25 ? -68 : 68);
+      }
+    } else {
+      f.vy += 310 * dt;
+      const floorLimit = f.floorY - er * 0.45;
+      if (f.y > floorLimit) {
+        f.y = floorLimit;
+        if (f.vy > 40) { f.wobbleA = Math.min(0.28, f.wobbleA + 0.14); addPuddle(f.x, f.floorY, er * 0.85, f.kind.tint); }
+        f.vy *= -0.1; f.vx *= Math.exp(-dt * 4.2);
+      }
+      if (f.x < -690) { f.x = -690; f.vx = Math.abs(f.vx) * 0.3; }
+      if (f.x >  690) { f.x =  690; f.vx = -Math.abs(f.vx) * 0.3; }
+    }
+
+    f.vx += Math.sin(time * 0.8 + f.wobbleP) * 3 * dt; f.vx *= Math.exp(-dt * 2.6); f.vy *= Math.exp(-dt * 2.3);
+    const fdx = f.x - (FAUCET.x + 22 * fs), fdy = f.y - (FAUCET.y + 8 * fs), fd = Math.hypot(fdx, fdy);
+    if (fd > 0.1 && fd < 76 * fs) { const p = (76 * fs - fd) * 0.18; f.x += (fdx / fd) * p; f.y += (fdy / fd) * p; }
+
+    if ((f.nextPop -= dt) <= 0) {
+      f.nextPop = 3.0 + Math.random() * 6.0 + Math.min(6, n * 0.08);
+      spawnMini(f.x + (Math.random() - 0.5) * er, f.y - er * 0.7, 4 + Math.random() * 7, f.kind.tint);
+      f.wobbleA = Math.min(0.24, f.wobbleA + 0.08);
+      if (f.spilled && Math.random() < 0.72) spawnDrop(f.x + (Math.random() - 0.5) * er * 0.9, f.y + er * 0.3, (Math.random() - 0.5) * 18, 20, f.kind.tint);
+    }
+    if (f.age > 14 && (f.spilled || n > 6)) {
+      f.weather = Math.max(0.32, f.weather - (f.spilled ? 0.005 : 0.002) * dt);
+      if (f.spilled && Math.random() < dt * 0.12) addPuddle(f.x, f.floorY, er * 0.75, f.kind.tint);
+    }
+  }
+
+  // Soft position-based foam stacking so mounds climb tall & spill widely
+  for (let i = 0; i < n; i++) {
+    const a = foams[i], ra = a.r * a.scale * a.weather;
+    for (let j = i + 1; j < n; j++) {
+      const b = foams[j], rb = b.r * b.scale * b.weather, minD = (ra + rb) * 0.78;
+      const dx = b.x - a.x, dy = b.y - a.y, d2 = dx * dx + dy * dy;
+      if (d2 < minD * minD && d2 > 0.01) {
+        const d = Math.sqrt(d2), nx = dx / d, ny = dy / d, sep = (minD - d) * 0.34, vp = (minD - d) * 4.2 * dt;
+        a.x -= nx * sep; a.y -= ny * sep; b.x += nx * sep; b.y += ny * sep;
+        a.vx -= nx * vp; a.vy -= ny * vp; b.vx += nx * vp; b.vy += ny * vp;
+      }
+    }
+  }
+  for (let i = foams.length - 1; i >= 0; i--) {
+    const f = foams[i], er = f.r * f.scale * f.weather;
+    f.x += f.vx * dt; f.y += f.vy * dt;
+    if (!f.spilled && f.y > TUB.waterY + 8 - er * 0.25) f.y = TUB.waterY + 8 - er * 0.25;
+    if (f.spilled && f.y > f.floorY - er * 0.45) f.y = f.floorY - er * 0.45;
+    if (f.weather <= 0.34 && foams.length > 3 && f.age > 45) {
+      addSparkle(f.x, f.y, 'ring', '#ffffff', f.r * 0.7);
+      if (f.spilled) addPuddle(f.x, f.floorY, f.r * 0.95, f.kind.tint);
+      spawnDrop(f.x, f.y, (Math.random() - 0.5) * 45, -35, f.kind.tint); playMiniPop(true); foams.splice(i, 1);
+    }
+  }
+
+  for (let i = miniBubbles.length - 1; i >= 0; i--) {
+    const b = miniBubbles[i]; b.age += dt;
+    b.x += (b.vx + wind * 0.7 + Math.sin(time * 3 + b.phase) * 16) * dt; b.y += b.vy * dt; b.vx *= Math.exp(-dt * 1.4);
+    if (b.age >= b.life) {
+      addSparkle(b.x, b.y, 'ring', '#ffffff', b.r * 1.4);
+      if (Math.random() < 0.55) spawnDrop(b.x, b.y, (Math.random() - 0.5) * 28, -15, b.tint);
+      playMiniPop(true); miniBubbles.splice(i, 1);
+    }
+  }
+  for (let i = droplets.length - 1; i >= 0; i--) {
+    const d = droplets[i]; d.vy += 520 * dt; d.x += d.vx * dt; d.y += d.vy * dt;
+    if (d.x > TUB.left + 12 && d.x < TUB.right - 12 && d.y >= TUB.waterY && d.y < TUB.waterY + 24 && foams.length < 5) {
+      ripples.push({ x: d.x, y: TUB.waterY, r: 3, maxR: 36, alpha: 0.55 }); droplets.splice(i, 1);
+    } else if (d.y >= d.floorY) {
+      if (d.x < TUB.left - 8 || d.x > TUB.right + 8 || d.floorY > 18) addPuddle(d.x, d.floorY, 16 + Math.random() * 14, d.tint);
+      droplets.splice(i, 1);
+    }
+  }
+  for (const p of puddles) { p.rx += (p.targetRx - p.rx) * Math.min(1, dt * 2.5); p.ry += (p.targetRy - p.ry) * Math.min(1, dt * 2.5); p.ripple = Math.max(0, p.ripple - dt * 1.1); }
+  for (let i = ripples.length - 1; i >= 0; i--) { const rp = ripples[i]; rp.r += (rp.maxR - rp.r) * Math.min(1, dt * 3.8) + 12 * dt; if ((rp.alpha -= dt * 0.72) <= 0) ripples.splice(i, 1); }
+  for (let i = sparkles.length - 1; i >= 0; i--) { const sp = sparkles[i]; sp.life += dt; sp.x += sp.vx * dt; sp.y += sp.vy * dt; sp.vx *= Math.exp(-dt * 2.6); sp.vy *= Math.exp(-dt * 2); sp.rot += dt * 2.5; if (sp.life >= sp.maxLife) sparkles.splice(i, 1); }
+
+  updateCompanion(bunny, dt, true); updateCompanion(duck, dt, false);
+
+  // Smooth camera zoom-out revealing full bathroom as foam mountain grows
+  let minX = -325, maxX = 345, minY = -365, maxY = 85;
+  for (const f of foams) {
+    const er = f.r * f.scale * f.weather + 48;
+    if (f.x - er < minX) minX = f.x - er; if (f.x + er > maxX) maxX = f.x + er;
+    if (f.y - er - 42 < minY) minY = f.y - er - 42; if (f.y + er > maxY) maxY = f.y + er;
+  }
+  minY = Math.min(minY, bunny.y - 115, duck.y - 82);
+  const sm = 1 - Math.exp(-dt * 2.1);
+  cam.spanW += (Math.min(1520, Math.max(700, (maxX - minX) * 1.08)) - cam.spanW) * sm;
+  cam.spanH += (Math.min(960,  Math.max(460, (maxY - minY) * 1.12)) - cam.spanH) * sm;
+  cam.cx += ((minX + maxX) * 0.5 - cam.cx) * sm; cam.cy += ((minY + maxY) * 0.5 - 12 - cam.cy) * sm;
+  cam.scale = Math.min(W / cam.spanW, H / cam.spanH);
+}
+
+function updateCompanion(ch, dt, isBunny) {
+  ch.swimP += dt * (ch.happy > 0 ? 5.2 : 2.1); ch.happy = Math.max(0, ch.happy - dt);
+  if ((ch.blink -= dt) < -0.15) ch.blink = 2.4 + Math.random() * 3.2;
+  if ((ch.idleT -= dt) <= 0) {
+    ch.idleT = 4.0 + Math.random() * 4.5; ch.vy = Math.min(ch.vy, -65); ch.dir = Math.random() < 0.5 ? -1 : 1;
+    spawnMini(ch.x + ch.dir * 18, ch.y - (isBunny ? 32 : 20), 6 + Math.random() * 5, [240, 248, 255]);
+    if (foams.length < 4) ripples.push({ x: ch.x, y: TUB.waterY, r: 6, maxR: 48, alpha: 0.45 });
+  }
+  const roam = foams.length > 14 ? Math.min(270, 120 + foams.length * 2.6) : 135;
+  const tx = (isBunny ? 85 : -45) + Math.sin(time * (isBunny ? 0.34 : 0.42) + (isBunny ? 0 : 2)) * roam * 0.55;
+  ch.vx += (tx - ch.x) * 0.9 * dt; ch.vx *= Math.exp(-dt * 2.4); ch.x += ch.vx * dt;
+  if (Math.abs(ch.vx) > 4) ch.dir = ch.vx > 0 ? 1 : -1;
+
+  const restY = sampleSurfaceY(ch.x) - (isBunny ? 6 : 4) + Math.sin(time * 2.3 + ch.swimP * 0.5) * 4.5;
+  ch.vy += ((restY - ch.y) * 26 - ch.vy * 5.2) * dt; ch.y += ch.vy * dt;
+  const slope = (sampleSurfaceY(ch.x + 28) - sampleSurfaceY(ch.x - 28)) / 56;
+  ch.rot += (Math.max(-0.34, Math.min(0.34, slope * 0.45)) + Math.sin(ch.swimP) * (ch.happy > 0 ? 0.12 : 0.05) - ch.rot) * Math.min(1, dt * 6);
+  if (isBunny) {
+    ch.earLV += ((-ch.earL - ch.rot * 0.6 + Math.sin(time * 2.2) * 0.08) * 65 - ch.earLV * 6) * dt;
+    ch.earRV += ((-ch.earR - ch.rot * 0.6 - Math.sin(time * 2.2 + 0.5) * 0.08) * 65 - ch.earRV * 6) * dt;
+    ch.earL += ch.earLV * dt; ch.earR += ch.earRV * dt; ch.clap = ch.happy > 0 ? Math.abs(Math.sin(time * 14)) : 0;
+  } else ch.wing = Math.max(0, ch.wing - dt * 2.2);
+}
+
+// --- Pointer Input (Tap & Drag, Multi-touch Safe) ---
+const ptrs = new Map();
+function hitFaucet(sx, sy, wp) {
+  const fs = faucetScale(), fSc = worldToScreen(FAUCET.x + 30 * fs, FAUCET.y + 18 * fs);
+  return Math.hypot(sx - fSc.x, sy - fSc.y) < 98 || Math.hypot(wp.x - (FAUCET.x + 30 * fs), wp.y - (FAUCET.y + 18 * fs)) < 90 * fs;
+}
+function cheerChar(ch, isBunny) {
+  ch.happy = 2.6; ch.vy = -175; if (isBunny) { ch.earLV = -11; ch.earRV = 11; } else ch.wing = 1.4;
+  playCharSound(isBunny ? 'bunny' : 'duck');
+  for (let i = 0; i < 5; i++) addSparkle(ch.x + (Math.random() - 0.5) * 44, ch.y - 34, i < 2 ? 'heart' : 'star', i < 2 ? '#ff94c2' : '#ffe678', 11 + Math.random() * 5);
+  spawnMini(ch.x, ch.y - 44, 11, [255, 225, 245]);
+}
+function handleTap(sx, sy) {
+  unlockAudio(); const wp = screenToWorld(sx, sy);
+  if (hitFaucet(sx, sy, wp)) { spawnFoamFromFaucet(); return; }
+  if (Math.hypot(wp.x - bunny.x, wp.y - (bunny.y - 24)) < 58) { cheerChar(bunny, true); return; }
+  if (Math.hypot(wp.x - duck.x, wp.y - (duck.y - 14)) < 48) { cheerChar(duck, false); return; }
+  for (let i = miniBubbles.length - 1; i >= 0; i--) {
+    const b = miniBubbles[i];
+    if (Math.hypot(wp.x - b.x, wp.y - b.y) < Math.max(28, b.r + 18)) {
+      addSparkle(b.x, b.y, 'ring', '#ffffff', b.r * 1.9); addSparkle(b.x, b.y, 'star', '#fff59d', 11);
+      spawnDrop(b.x, b.y, (Math.random() - 0.5) * 50, -40, b.tint); playMiniPop(false); miniBubbles.splice(i, 1); return;
+    }
+  }
+  for (let i = foams.length - 1; i >= 0; i--) {
+    const f = foams[i], er = f.r * f.scale * f.weather;
+    if (Math.hypot(wp.x - f.x, wp.y - f.y) < er + 14) {
+      f.wobbleA = 0.30; f.vy -= 55; spawnMini(f.x, f.y - er * 0.6, 6 + Math.random() * 7, f.kind.tint);
+      addSparkle(wp.x, wp.y, 'star', '#fff7b2', 10); playMiniPop(false); return;
+    }
+  }
+  ripples.push({ x: Math.max(TUB.left + 20, Math.min(TUB.right - 20, wp.x)), y: TUB.waterY, r: 5, maxR: 60, alpha: 0.65 });
+  addSparkle(wp.x, wp.y, 'star', '#b8ecff', 9); playMiniPop(true);
+}
+canvas.addEventListener('pointerdown', (e) => {
+  e.preventDefault(); const r = canvas.getBoundingClientRect(), sx = e.clientX - r.left, sy = e.clientY - r.top, wp = screenToWorld(sx, sy);
+  ptrs.set(e.pointerId, { wx: wp.x, wy: wp.y, sndT: 0 }); handleTap(sx, sy);
+}, { passive: false });
+canvas.addEventListener('pointermove', (e) => {
+  const ptr = ptrs.get(e.pointerId); if (!ptr) return; e.preventDefault();
+  const r = canvas.getBoundingClientRect(), wp = screenToWorld(e.clientX - r.left, e.clientY - r.top), dx = wp.x - ptr.wx, dy = wp.y - ptr.wy;
+  if (Math.hypot(dx, dy) < 2) return;
+  for (const f of foams) {
+    const d = Math.hypot(f.x - wp.x, f.y - wp.y);
+    if (d < f.r + 36) { const k = (1 - d / (f.r + 36)) * 4.5; f.vx += dx * k; f.vy += dy * k; f.wobbleA = Math.min(0.28, f.wobbleA + 0.08); if (Math.random() < 0.09) spawnMini(f.x, f.y - f.r * 0.5, 5 + Math.random() * 5, f.kind.tint); }
+  }
+  for (let i = miniBubbles.length - 1; i >= 0; i--) { const b = miniBubbles[i]; if (Math.hypot(wp.x - b.x, wp.y - b.y) < b.r + 22) { addSparkle(b.x, b.y, 'ring', '#ffffff', b.r * 1.7); playMiniPop(false); miniBubbles.splice(i, 1); } }
+  if (Math.hypot(wp.x - bunny.x, wp.y - (bunny.y - 22)) < 46 && time - ptr.sndT > 0.55) { bunny.happy = 1.6; addSparkle(bunny.x, bunny.y - 45, 'heart', '#ff9ec7', 10); playCharSound('bunny'); ptr.sndT = time; }
+  else if (Math.hypot(wp.x - duck.x, wp.y - (duck.y - 12)) < 40 && time - ptr.sndT > 0.55) { duck.happy = 1.6; duck.wing = 1; addSparkle(duck.x, duck.y - 30, 'star', '#ffe47a', 10); playCharSound('duck'); ptr.sndT = time; }
+  ptr.wx = wp.x; ptr.wy = wp.y;
+}, { passive: false });
+const endPtr = (e) => ptrs.delete(e.pointerId);
+canvas.addEventListener('pointerup', endPtr); canvas.addEventListener('pointercancel', endPtr);
+window.addEventListener('touchstart', unlockAudio, { passive: true });
+
+// --- Picture-Book Canvas 2D Renderer ---
+function drawHeart(x, y, s) {
+  ctx.beginPath(); ctx.moveTo(x, y + s * 0.55);
+  ctx.bezierCurveTo(x - s * 1.1, y - s * 0.1, x - s * 0.75, y - s * 1.05, x, y - s * 0.35);
+  ctx.bezierCurveTo(x + s * 0.75, y - s * 1.05, x + s * 1.1, y - s * 0.1, x, y + s * 0.55); ctx.fill();
+}
+function drawStar(x, y, s) {
+  ctx.beginPath();
+  for (let i = 0; i < 8; i++) { const r = i % 2 ? s * 0.32 : s, a = i * Math.PI * 0.25; i ? ctx.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r) : ctx.moveTo(x + Math.cos(a) * r, y + Math.sin(a) * r); }
+  ctx.closePath(); ctx.fill();
+}
+
+function drawRoom() {
+  const wg = ctx.createLinearGradient(0, -900, 0, 0);
+  wg.addColorStop(0, '#fff4e8'); wg.addColorStop(0.55, '#fef6ef'); wg.addColorStop(1, '#f7ece1');
+  ctx.fillStyle = wg; ctx.fillRect(-1200, -1000, 2400, 1000);
+  ctx.strokeStyle = 'rgba(218,196,178,0.34)'; ctx.lineWidth = 2; ctx.beginPath();
+  for (let x = -1020; x <= 1020; x += 68) { ctx.moveTo(x, -920); ctx.lineTo(x, 0); }
+  for (let y = -920; y <= 0; y += 68) { ctx.moveTo(-1020, y); ctx.lineTo(1020, y); }
+  ctx.stroke();
+
+  const wx = 148, wy = -565, ww = 290, wh = 235;
+  ctx.save(); rrect(wx, wy, ww, wh, 26); ctx.clip();
+  const sky = ctx.createLinearGradient(wx, wy, wx, wy + wh); sky.addColorStop(0, '#a6e1ff'); sky.addColorStop(1, '#e8f9ff');
+  ctx.fillStyle = sky; ctx.fillRect(wx, wy, ww, wh);
+  const sun = ctx.createRadialGradient(wx + 235, wy + 52, 6, wx + 235, wy + 52, 72);
+  sun.addColorStop(0, '#fff9c4'); sun.addColorStop(0.45, 'rgba(255,244,178,0.55)'); sun.addColorStop(1, 'rgba(255,244,178,0)');
+  ctx.fillStyle = sun; ctx.fillRect(wx, wy, ww, wh);
+  ctx.fillStyle = 'rgba(255,255,255,0.9)';
+  for (const cl of clouds) { ctx.beginPath(); ctx.arc(cl.x, cl.y, 24 * cl.s, 0, TAU); ctx.arc(cl.x + 22 * cl.s, cl.y - 6 * cl.s, 20 * cl.s, 0, TAU); ctx.arc(cl.x + 42 * cl.s, cl.y + 2 * cl.s, 17 * cl.s, 0, TAU); ctx.fill(); }
+  ctx.restore();
+  ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 12; rrect(wx, wy, ww, wh, 26); ctx.stroke();
+  ctx.lineWidth = 7; ctx.beginPath(); ctx.moveTo(wx + ww * 0.5, wy); ctx.lineTo(wx + ww * 0.5, wy + wh); ctx.moveTo(wx, wy + wh * 0.52); ctx.lineTo(wx + ww, wy + wh * 0.52); ctx.stroke();
+
+  const sx = -475, sy = -410, sway = Math.sin(time * 1.15) * 6;
+  ctx.fillStyle = '#f3d2b3'; rrect(sx, sy, 180, 16, 8); ctx.fill();
+  for (const b of [{ x: 26, w: 30, h: 52, c: '#ffb8d2' }, { x: 72, w: 34, h: 64, c: '#a8e2ff' }, { x: 122, w: 28, h: 46, c: '#ffe394' }]) {
+    ctx.fillStyle = b.c; rrect(sx + b.x, sy - b.h, b.w, b.h, 11); ctx.fill();
+    ctx.fillStyle = '#ffffff'; rrect(sx + b.x + b.w * 0.28, sy - b.h - 10, b.w * 0.44, 11, 4); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.45)'; rrect(sx + b.x + 5, sy - b.h + 8, 6, b.h - 16, 3); ctx.fill();
+  }
+  ctx.fillStyle = '#ffdfeb'; ctx.beginPath(); ctx.moveTo(sx + 18, sy + 16); ctx.lineTo(sx + 82, sy + 16);
+  ctx.quadraticCurveTo(sx + 84 + sway, sy + 68, sx + 78 + sway * 1.2, sy + 106);
+  ctx.quadraticCurveTo(sx + 50 + sway * 1.1, sy + 114, sx + 16 + sway * 1.2, sy + 106);
+  ctx.quadraticCurveTo(sx + 16 + sway, sy + 68, sx + 18, sy + 16); ctx.fill();
+
+  const fg = ctx.createLinearGradient(0, 0, 0, 260); fg.addColorStop(0, '#e5f3f7'); fg.addColorStop(1, '#cde6ef');
+  ctx.fillStyle = fg; ctx.fillRect(-1200, 0, 2400, 420); ctx.fillStyle = '#ffffff'; ctx.fillRect(-1200, -10, 2400, 14);
+  ctx.strokeStyle = 'rgba(135,185,205,0.34)'; ctx.lineWidth = 2; ctx.beginPath();
+  for (let y = 26; y <= 240; y += 34) { ctx.moveTo(-1200, y); ctx.lineTo(1200, y); }
+  for (let x = -900; x <= 900; x += 95) { ctx.moveTo(x, 0); ctx.lineTo(x * 1.25, 280); }
+  ctx.stroke();
+  ctx.fillStyle = '#ffd7e6'; ell(385, 42, 86, 22); ctx.fill(); ctx.strokeStyle = '#fff3f8'; ctx.lineWidth = 4; ell(385, 42, 72, 16); ctx.stroke();
+}
+
+function drawPuddles() {
+  for (const p of puddles) {
+    const sh = 0.85 + Math.sin(time * 2.2 + p.phase) * 0.15;
+    ctx.fillStyle = `rgba(${p.tint[0]},${p.tint[1]},${p.tint[2]},${p.alpha * sh})`; ell(p.x, p.y, p.rx, p.ry); ctx.fill();
+    ctx.fillStyle = `rgba(255,255,255,${0.48 * sh})`; ell(p.x - p.rx * 0.24, p.y - p.ry * 0.22, p.rx * 0.36, p.ry * 0.28, -0.1); ctx.fill();
+    if (p.ripple > 0.02) { ctx.strokeStyle = `rgba(255,255,255,${p.ripple * 0.65})`; ctx.lineWidth = 2; ell(p.x, p.y, p.rx * (1.2 - p.ripple * 0.45), p.ry * (1.2 - p.ripple * 0.45)); ctx.stroke(); }
+  }
+}
+
+function drawTubBack() {
+  const g = ctx.createLinearGradient(0, TUB.rimY, 0, TUB.bottomY); g.addColorStop(0, '#edf5fa'); g.addColorStop(1, '#d4e8f3');
+  ctx.fillStyle = g; rrect(TUB.left, TUB.rimY, TUB.right - TUB.left, 160, 44); ctx.fill();
+  const [r, gr, b] = waterTint.map(Math.round);
+  ctx.save(); rrect(TUB.left + 8, TUB.rimY + 8, TUB.right - TUB.left - 16, 150, 38); ctx.clip();
+  ctx.beginPath(); ctx.moveTo(TUB.left, TUB.bottomY);
+  for (let x = TUB.left; x <= TUB.right; x += 14) ctx.lineTo(x, TUB.waterY + Math.sin(time * 2.4 + x * 0.025) * 4 * waterWaveAmp + Math.cos(time * 1.5 - x * 0.018) * 2.2);
+  ctx.lineTo(TUB.right, TUB.bottomY); ctx.closePath();
+  const wg = ctx.createLinearGradient(0, TUB.waterY - 10, 0, TUB.bottomY);
+  wg.addColorStop(0, `rgba(${r},${gr},${b},0.82)`); wg.addColorStop(1, `rgba(${Math.max(90, r - 35)},${Math.max(150, gr - 25)},${Math.max(190, b - 10)},0.95)`);
+  ctx.fillStyle = wg; ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.72)'; ctx.lineWidth = 4; ctx.beginPath();
+  for (let x = TUB.left + 10; x <= TUB.right - 10; x += 14) {
+    const wy = TUB.waterY + Math.sin(time * 2.4 + x * 0.025) * 4 * waterWaveAmp + Math.cos(time * 1.5 - x * 0.018) * 2.2;
+    x === TUB.left + 10 ? ctx.moveTo(x, wy) : ctx.lineTo(x, wy);
+  }
+  ctx.stroke();
+  for (const rp of ripples) { ctx.strokeStyle = `rgba(255,255,255,${rp.alpha})`; ctx.lineWidth = 2.5; ell(rp.x, rp.y + 4, rp.r, rp.r * 0.24); ctx.stroke(); }
+  ctx.restore();
+}
+
+function drawTubFront() {
+  const bx = TUB.left, bw = TUB.right - TUB.left;
+  ctx.fillStyle = 'rgba(115,155,175,0.22)'; ell(bx + bw * 0.5, 9, 232, 18); ctx.fill();
+  ctx.fillStyle = '#f5d293'; for (const fx of [bx + 58, bx + bw - 58]) { ell(fx, -4, 24, 14); ctx.fill(); }
+  const fg = ctx.createLinearGradient(bx, TUB.rimY, bx, 0);
+  fg.addColorStop(0, '#ffffff'); fg.addColorStop(0.55, '#f6fafd'); fg.addColorStop(1, '#dfecf5');
+  ctx.fillStyle = fg; ctx.strokeStyle = '#d3e4f0'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(bx - 10, TUB.rimY + 18); ctx.lineTo(bx + bw + 10, TUB.rimY + 18);
+  ctx.quadraticCurveTo(bx + bw + 6, -12, bx + bw - 56, -8); ctx.lineTo(bx + 56, -8);
+  ctx.quadraticCurveTo(bx - 6, -12, bx - 10, TUB.rimY + 18); ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = 'rgba(255,255,255,0.75)'; rrect(bx + 26, TUB.rimY + 46, bw - 52, 16, 8); ctx.fill();
+  const rg = ctx.createLinearGradient(0, TUB.rimY, 0, TUB.rimY + 26); rg.addColorStop(0, '#ffffff'); rg.addColorStop(1, '#e1eef7');
+  ctx.fillStyle = rg; ctx.strokeStyle = '#d1e3f0'; ctx.lineWidth = 2.5; rrect(bx - 16, TUB.rimY + 2, bw + 32, 24, 12); ctx.fill(); ctx.stroke();
+}
+
+function drawFoam(f) {
+  const er = f.r * f.scale * f.weather; if (er < 3) return;
+  const wob = Math.sin(time * 4.2 + f.wobbleP) * (0.045 + f.wobbleA), k = f.kind;
+  ctx.save(); ctx.translate(f.x, f.y); ctx.scale(1 + wob, 1 - wob);
+  const ball = (x, y, r, main) => {
+    const g = ctx.createRadialGradient(x - r * 0.3, y - r * 0.32, r * 0.12, x, y, r);
+    g.addColorStop(0, '#ffffff'); g.addColorStop(0.58, k.fill); g.addColorStop(1, k.shade);
+    ctx.fillStyle = g; ctx.globalAlpha = 0.93; circ(x, y, r); ctx.fill();
+    ctx.globalAlpha = 0.82;
+    if (k.style === 'rainbow') {
+      const h = (f.hue + time * 42) % 360, rg = ctx.createLinearGradient(x - r, y - r, x + r, y + r);
+      rg.addColorStop(0, `hsla(${h},95%,80%,0.9)`); rg.addColorStop(0.5, `hsla(${(h + 120) % 360},95%,82%,0.9)`); rg.addColorStop(1, `hsla(${(h + 240) % 360},95%,82%,0.9)`);
+      ctx.strokeStyle = rg; ctx.lineWidth = main ? 3.5 : 2.2;
+    } else { ctx.strokeStyle = k.rim; ctx.lineWidth = main ? 2.2 : 1.5; }
+    ctx.stroke(); ctx.globalAlpha = 1;
+  };
+  for (const lb of f.lobes) ball(Math.cos(lb.ang) * er * lb.dist, Math.sin(lb.ang) * er * lb.dist, er * lb.rr, false);
+  ball(0, 0, er * 0.86, true);
+  ctx.fillStyle = 'rgba(255,255,255,0.88)'; ell(-er * 0.28, -er * 0.3, er * 0.22, er * 0.12, -0.55); ctx.fill();
+  if (k.style === 'double' || k.style === 'pearl') { circ(er * 0.24, -er * 0.22, er * 0.1); ctx.fill(); }
+  else if (k.style === 'ring') { ctx.strokeStyle = 'rgba(130,218,252,0.65)'; ctx.lineWidth = 2.2; ctx.beginPath(); ctx.arc(0, 0, er * 0.62, 0.3, 1.9); ctx.stroke(); }
+  else if (k.style === 'heart') { ctx.fillStyle = 'rgba(255,165,204,0.58)'; drawHeart(er * 0.14, er * 0.08, er * 0.18); }
+  else if (k.style === 'star' || k.style === 'rainbow') { ctx.fillStyle = k.style === 'rainbow' ? 'rgba(255,255,255,0.95)' : 'rgba(255,212,92,0.75)'; drawStar(er * 0.22, -er * 0.14, er * 0.22); }
+  else if (k.style === 'speck') { ctx.fillStyle = 'rgba(110,214,175,0.55)'; circ(er * 0.24, er * 0.14, er * 0.09); ctx.fill(); circ(-er * 0.18, er * 0.26, er * 0.07); ctx.fill(); }
+  ctx.restore();
+}
+
+function drawBunny() {
+  const b = bunny, br = 1 + Math.sin(time * 3.1) * 0.025;
+  ctx.save(); ctx.translate(b.x, b.y); ctx.rotate(b.rot); ctx.scale(b.dir * br, 2 - br);
+  for (const s of [-1, 1]) {
+    ctx.save(); ctx.translate(s * 15, -48); ctx.rotate(s * 0.22 + (s < 0 ? b.earL : b.earR));
+    ctx.fillStyle = '#fff8f0'; ctx.strokeStyle = '#e5d4c5'; ctx.lineWidth = 2.5; ell(0, -18, 9.5, 22); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#ffc7dc'; ell(0, -16, 4.8, 14); ctx.fill(); ctx.restore();
+  }
+  ctx.fillStyle = '#fff8f0'; ctx.strokeStyle = '#e5d4c5'; ctx.lineWidth = 2.5;
+  ell(0, -8, 28, 24); ctx.fill(); ctx.stroke(); ell(0, -34, 27, 24); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = b.happy > 0 ? 'rgba(255,145,182,0.72)' : 'rgba(255,168,196,0.52)';
+  ell(-15, -28, 7, 4.5); ctx.fill(); ell(15, -28, 7, 4.5); ctx.fill();
+  ctx.strokeStyle = ctx.fillStyle = '#4f3a36'; ctx.lineWidth = 2.8; ctx.lineCap = 'round';
+  for (const ex of [-10, 10]) {
+    if (b.happy > 0 || b.blink < 0) { ctx.beginPath(); ctx.arc(ex, -34, 4.5, Math.PI * 1.12, Math.PI * 1.88); ctx.stroke(); }
+    else { ctx.fillStyle = '#4f3a36'; circ(ex, -35, 3.8); ctx.fill(); ctx.fillStyle = '#ffffff'; circ(ex - 1.2, -36.5, 1.4); ctx.fill(); }
+  }
+  ctx.fillStyle = '#ff98b8'; ell(0, -30, 3.2, 2.2); ctx.fill();
+  ctx.strokeStyle = '#5a433e'; ctx.lineWidth = 2.2;
+  if (b.happy > 0) { ctx.fillStyle = '#ff9eb9'; ctx.beginPath(); ctx.arc(0, -25, 5.2, 0, Math.PI); ctx.fill(); ctx.stroke(); }
+  else { ctx.beginPath(); ctx.arc(-3, -26, 3, 0.15, Math.PI - 0.1); ctx.arc(3, -26, 3, 0.1, Math.PI - 0.15); ctx.stroke(); }
+  const lift = b.happy > 0 ? -10 - b.clap * 8 : Math.sin(b.swimP) * 3;
+  ctx.fillStyle = '#fff8f0'; ctx.strokeStyle = '#e5d4c5'; ctx.lineWidth = 2.2;
+  for (const s of [-1, 1]) { ell(s * (20 - b.clap * 5), -10 + lift, 8.5, 6.5, s * -0.4); ctx.fill(); ctx.stroke(); }
+  if (foams.length >= 4) {
+    ctx.fillStyle = 'rgba(255,255,255,0.92)';
+    for (const [cx, cy, cr] of [[-16, 4, 11], [0, 7, 13], [16, 4, 11]]) { circ(cx, cy, cr); ctx.fill(); }
+    if (foams.length >= 6) for (const [cx, cy, cr] of [[0, -58, 10], [-8, -55, 7], [8, -55, 7]]) { circ(cx, cy, cr); ctx.fill(); }
+  }
+  ctx.restore();
+}
+
+function drawDuck() {
+  const d = duck;
+  ctx.save(); ctx.translate(d.x, d.y); ctx.rotate(d.rot); ctx.scale(d.dir, 1);
+  const dg = ctx.createRadialGradient(-6, -16, 4, 0, -10, 32);
+  dg.addColorStop(0, '#fff299'); dg.addColorStop(0.55, '#ffd94a'); dg.addColorStop(1, '#f2b824');
+  ctx.fillStyle = dg; ctx.strokeStyle = '#dca01a'; ctx.lineWidth = 2.2;
+  ell(-2, -9, 25, 17); ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(-22, -13); ctx.quadraticCurveTo(-33, -24, -20, -20); ctx.fill(); ctx.stroke();
+  circ(10, -27, 17); ctx.fill(); ctx.stroke(); ell(7, -44, 5, 3, -0.4); ctx.fill();
+  ctx.fillStyle = '#ff8e3c'; ctx.strokeStyle = '#d96e20'; ctx.lineWidth = 2;
+  ell(27, -25, 9.5, 5.2, d.happy > 0 ? -0.15 : 0.05); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = 'rgba(255,142,155,0.5)'; ell(15, -21, 4.5, 3); ctx.fill();
+  ctx.fillStyle = ctx.strokeStyle = '#3f2e24'; ctx.lineWidth = 2.4;
+  if (d.happy > 0 || d.blink < 0) { ctx.beginPath(); ctx.arc(16, -29, 3.6, Math.PI * 1.1, Math.PI * 1.9); ctx.stroke(); }
+  else { circ(16, -30, 3.3); ctx.fill(); ctx.fillStyle = '#ffffff'; circ(15, -31.2, 1.2); ctx.fill(); }
+  ctx.save(); ctx.translate(-3, -10); ctx.rotate(-0.15 - Math.sin(time * 18) * d.wing * 0.45);
+  ctx.fillStyle = '#ffe56b'; ctx.strokeStyle = '#dca01a'; ctx.lineWidth = 2; ell(0, 0, 12, 7.5, -0.2); ctx.fill(); ctx.stroke(); ctx.restore();
+  if (foams.length >= 4) { ctx.fillStyle = 'rgba(255,255,255,0.9)'; for (const [cx, cy, cr] of [[-14, 2, 9], [2, 5, 11], [16, 2, 9]]) { circ(cx, cy, cr); ctx.fill(); } }
+  ctx.restore();
+}
+
+function drawFaucet() {
+  const fs = faucetScale(), pulse = !tappedOnce ? 1 + Math.sin(time * 4.2) * 0.055 : 1 + Math.sin(time * 2.5) * 0.015;
+  const sc = fs * pulse * (1 + FAUCET.bounce * 0.04);
+  ctx.save(); ctx.translate(FAUCET.x, FAUCET.y);
+  const auraR = (!tappedOnce ? 86 + Math.sin(time * 4.2) * 12 : 66) * fs;
+  const ag = ctx.createRadialGradient(28 * fs, 16 * fs, 12, 28 * fs, 16 * fs, auraR);
+  ag.addColorStop(0, !tappedOnce ? 'rgba(130,224,255,0.54)' : 'rgba(140,226,255,0.22)'); ag.addColorStop(1, 'rgba(130,224,255,0)');
+  ctx.fillStyle = ag; circ(28 * fs, 16 * fs, auraR); ctx.fill();
+
+  if (FAUCET.stream > 0.02) {
+    const sx = 80 * fs, sy = 48 * fs, len = 84 * FAUCET.stream * fs;
+    const sg = ctx.createLinearGradient(sx, sy, sx, sy + len);
+    sg.addColorStop(0, `rgba(140,228,255,${0.88 * FAUCET.stream})`); sg.addColorStop(1, 'rgba(220,248,255,0)');
+    ctx.strokeStyle = sg; ctx.lineWidth = (18 + Math.sin(time * 36) * 3) * fs * FAUCET.stream; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(sx, sy); ctx.quadraticCurveTo(sx + 6 * fs, sy + len * 0.5, sx + 12 * fs, sy + len); ctx.stroke();
+  }
+
+  ctx.scale(sc, sc); ctx.translate(0, FAUCET.bounce * 6);
+  const pg = ctx.createLinearGradient(-22, -28, 12, 34); pg.addColorStop(0, '#9be5ff'); pg.addColorStop(0.55, '#59c7f2'); pg.addColorStop(1, '#319fd1');
+  ctx.fillStyle = pg; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 4; rrect(-22, -26, 26, 62, 13); ctx.fill(); ctx.stroke();
+
+  ctx.lineCap = 'round'; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 34;
+  ctx.beginPath(); ctx.moveTo(0, 6); ctx.bezierCurveTo(42, 6, 78, 4, 80, 44); ctx.stroke();
+  const pipeG = ctx.createLinearGradient(0, -14, 0, 56); pipeG.addColorStop(0, '#a8ebff'); pipeG.addColorStop(0.5, '#58c8f5'); pipeG.addColorStop(1, '#2f9ed2');
+  ctx.strokeStyle = pipeG; ctx.lineWidth = 26; ctx.beginPath(); ctx.moveTo(0, 6); ctx.bezierCurveTo(42, 6, 78, 4, 80, 44); ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,255,255,0.72)'; ctx.lineWidth = 6.5; ctx.beginPath(); ctx.moveTo(8, -2); ctx.bezierCurveTo(40, -2, 68, 0, 74, 24); ctx.stroke();
+  ctx.fillStyle = '#73d4fa'; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3; rrect(63, 40, 34, 13, 6); ctx.fill(); ctx.stroke();
+
+  const dg = Math.max(0, Math.min(1, 1 - FAUCET.dripT / 2.2));
+  if (FAUCET.stream < 0.2 && dg > 0.25) {
+    const dr = 4 + dg * 5.5; ctx.fillStyle = 'rgba(155,234,255,0.92)'; ctx.beginPath();
+    ctx.moveTo(80, 52); ctx.quadraticCurveTo(80 + dr, 55 + dr, 80, 56 + dr * 1.8); ctx.quadraticCurveTo(80 - dr, 55 + dr, 80, 52); ctx.fill();
+  }
+
+  ctx.save(); ctx.translate(22, -16); ctx.fillStyle = '#4dbbe8'; ctx.fillRect(-5, 0, 10, 14);
+  ctx.translate(0, -6); ctx.rotate(FAUCET.spin + (!tappedOnce ? Math.sin(time * 3.6) * 0.25 : 0));
+  for (let i = 0; i < 4; i++) { ctx.rotate(Math.PI * 0.5); ctx.fillStyle = '#8be2ff'; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3; ell(15, 0, 13, 8.5); ctx.fill(); ctx.stroke(); }
+  ctx.fillStyle = '#fff9c4'; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3; circ(0, 0, 10); ctx.fill(); ctx.stroke(); ctx.restore();
+
+  if (!tappedOnce) {
+    for (let i = 0; i < 3; i++) {
+      const a = time * 1.4 + i * 2.1, tw = 0.55 + Math.sin(time * 6 + i * 2) * 0.45;
+      ctx.fillStyle = `rgba(255,244,155,${tw})`; drawStar(32 + Math.cos(a) * 62, 8 + Math.sin(a) * 44, 10 * tw + 4);
+    }
+  }
+  ctx.restore();
+}
+
+function drawEffects() {
+  const sway = Math.sin(time * 0.45) * 18, bg = ctx.createLinearGradient(320, -520, -60, 80);
+  bg.addColorStop(0, 'rgba(255,250,215,0.22)'); bg.addColorStop(0.6, 'rgba(255,250,225,0.08)'); bg.addColorStop(1, 'rgba(255,250,225,0)');
+  ctx.fillStyle = bg; ctx.beginPath(); ctx.moveTo(190, -540); ctx.lineTo(420, -540); ctx.lineTo(120 + sway, 140); ctx.lineTo(-170 + sway, 140); ctx.closePath(); ctx.fill();
+
+  for (const b of miniBubbles) {
+    ctx.save(); ctx.globalAlpha = 0.85 * Math.min(1, (b.life - b.age) * 3);
+    const g = ctx.createRadialGradient(b.x - b.r * 0.35, b.y - b.r * 0.35, b.r * 0.1, b.x, b.y, b.r);
+    g.addColorStop(0, 'rgba(255,255,255,0.92)'); g.addColorStop(0.55, `rgba(${b.tint[0]},${b.tint[1]},${b.tint[2]},0.22)`);
+    g.addColorStop(1, `hsla(${(time * 70 + b.phase * 90) % 360},90%,82%,0.72)`);
+    ctx.fillStyle = g; circ(b.x, b.y, b.r); ctx.fill(); ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 1.4; ctx.stroke();
+    ctx.fillStyle = '#ffffff'; circ(b.x - b.r * 0.34, b.y - b.r * 0.34, b.r * 0.22); ctx.fill(); ctx.restore();
+  }
+  for (const d of droplets) { ctx.fillStyle = `rgba(${d.tint[0]},${d.tint[1]},${d.tint[2]},0.85)`; ell(d.x, d.y, d.r * 0.85, d.r * 1.3); ctx.fill(); }
+  for (const s of steam) {
+    const sg = ctx.createRadialGradient(s.x, s.y, 2, s.x, s.y, s.r); sg.addColorStop(0, `rgba(255,255,255,${s.alpha})`); sg.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = sg; circ(s.x, s.y, s.r); ctx.fill();
+  }
+  for (const sp of sparkles) {
+    const t = sp.life / sp.maxLife; ctx.save(); ctx.globalAlpha = Math.max(0, 1 - t);
+    if (sp.type === 'ring') { ctx.strokeStyle = sp.color; ctx.lineWidth = 2.5 * (1 - t); circ(sp.x, sp.y, sp.size * (0.4 + t * 1.15)); ctx.stroke(); }
+    else if (sp.type === 'heart') { ctx.fillStyle = sp.color; drawHeart(sp.x, sp.y, sp.size * (0.7 + Math.sin(t * Math.PI) * 0.45)); }
+    else { ctx.translate(sp.x, sp.y); ctx.rotate(sp.rot); ctx.fillStyle = sp.color; drawStar(0, 0, sp.size * (0.6 + Math.sin(t * Math.PI) * 0.5)); }
+    ctx.restore();
+  }
+}
+
+function render() {
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ctx.clearRect(0, 0, W, H);
+  ctx.save(); ctx.translate(W * 0.5, H * 0.54); ctx.scale(cam.scale, cam.scale); ctx.translate(-cam.cx, -cam.cy);
+  drawRoom(); drawPuddles(); drawTubBack();
+  for (const f of foams) if (!f.spilled && f.y > TUB.rimY - 6) drawFoam(f);
+  if (bunny.y > TUB.rimY - 12) drawBunny();
+  if (duck.y  > TUB.rimY - 12) drawDuck();
+  drawTubFront();
+  for (const f of foams) if (f.spilled || f.y <= TUB.rimY - 6) drawFoam(f);
+  if (bunny.y <= TUB.rimY - 12) drawBunny();
+  if (duck.y  <= TUB.rimY - 12) drawDuck();
+  drawEffects(); drawFaucet();
+  ctx.restore();
+}
+
+let lastT = performance.now();
+function loop(now) {
+  const dt = Math.min(0.05, Math.max(0.001, (now - lastT) * 0.001));
+  lastT = now; update(dt); render(); requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
