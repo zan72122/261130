@@ -100,9 +100,16 @@
     const col = kind === 'light' ? [1, 0.85, 0.5] : kind === 'water' ? [0.7, 0.85, 1] : kind === 'star' ? [1, 0.95, 0.7] : [1, 1, 1];
     fx.add({ x, y, life: 0.8, size: 16, spr: 'glow', col, add: 1, home: target });
   };
+  // tiny trailing bubbles: float up for a few seconds, then pop with a twinkle
+  fx.micro = function (x, y, vx, vy) {
+    if (P.filter((p) => p.micro).length > 140) return null;
+    return fx.add({ x, y, vx: vx || 0, vy: vy || 0, life: U.rand(3, 6), size: U.rand(7, 15), spr: 'berry', a: 0.95, drag: 1.4, grav: -10, wind: 0.25, micro: true, fade: 1,
+      onEnd: (p) => { fx.add({ x: p.x, y: p.y, life: 0.35, size: p.size * 0.5, size1: p.size * 1.6, spr: 'thinring', col: [1, 1, 1], a: 0.7, add: 0.6 }); fx.add({ x: p.x, y: p.y, life: 0.4, size: p.size * 0.8, size1: 0, spr: 'spark', col: [1, 0.95, 1], add: 1 }); } });
+  };
   fx.update = function (dt) {
     for (const p of P) {
       p.life -= dt;
+      if (p.life <= 0 && p.onEnd) { const f = p.onEnd; p.onEnd = null; f(p); }
       if (p.home) {
         const k = 1 - p.life / p.max;
         p.x = U.lerp(p.x, p.home.x, Math.min(1, dt * (3 + k * 10)));
@@ -580,7 +587,7 @@
     // a soap fountain: small bubbles keep rising from the plaza, ready to be popped
     f.bubT = (f.bubT == null ? 3 : f.bubT) - dt;
     const want = 5 + Math.min(4, f.level);
-    if (f.bubT <= 0) {
+    if (f.bubT <= 0 && G.t - (Wd.lastTapBurst || -99) > 7) {
       f.bubT = f.level >= 4 ? 2.2 : 4.5;
       if (G.bubbles.frees.length < want) G.bubbles.addFree(f.x + U.rand(-14, 14), f.y - 16, U.rand(-14, 14), -U.rand(22, 34), U.rand(20, 30));
     }
@@ -855,9 +862,9 @@
       fx.add({ x: x + Math.cos(a) * rr * 1.05, y: y + Math.sin(a) * rr * 1.05, vx: Math.cos(a) * (big ? 420 : 240), vy: Math.sin(a) * (big ? 420 : 240), rot: a, life: big ? 0.45 : 0.38, size: big ? 70 : 34, size1: 4, sx: 0.16, spr: 'streak', col: [1, 0.97, 0.92], a: 0.95, add: 0.7, drag: 4 });
     }
     fx.add({ x, y, life: 0.5, size: rr * (big ? 1.6 : 0.6), size1: rr * (big ? 2.4 : 3.4), spr: big ? 'thinring' : 'ring', col: [1, 0.95, 1], a: big ? 0.7 : 0.95, add: 0.6 });
-    if (!big) { fx.add({ x, y, life: 0.8, size: rr * 0.8, size1: rr * 4.2, spr: 'thinring', col: [0.8, 0.9, 1], a: 0.7, add: 0.7 }); for (let i = 0; i < 3; i++) fx.add({ x: x + U.rand(-8, 8), y: y + U.rand(-8, 8), life: 0.8, size: rr, size1: rr * 2.4, spr: 'soft', col: [[1, 0.7, 0.9], [0.7, 0.85, 1], [1, 0.95, 0.7]][i], a: 0.45, add: 1 }); }
-    fx.add({ x: x + (o.ox || 0) * r, y: y + (o.oy || 0) * r, life: 0.3, size: r * 0.2, size1: r * (big ? 0.5 : 1.4), spr: 'glow', col: [1, 1, 1], a: big ? 0.4 : 0.75, add: 1 });
-    if (!big) fx.mist(x, y, r);
+    if (!big) { fx.add({ x, y, life: 0.8, size: rr * 0.8, size1: rr * 4.2, spr: 'thinring', col: [0.8, 0.9, 1], a: 0.7, add: 0.7 }); for (let i = 0; i < 3; i++) fx.add({ x: x + U.rand(-8, 8), y: y + U.rand(-8, 8), life: 0.8, size: rr, size1: rr * 2.4, spr: 'soft', col: [[1, 0.7, 0.9], [0.7, 0.85, 1], [1, 0.95, 0.7]][i], a: o.chain ? 0.18 : 0.45, add: 1 }); }
+    fx.add({ x: x + (o.ox || 0) * r, y: y + (o.oy || 0) * r, life: 0.3, size: r * 0.2, size1: r * (big ? 0.5 : 1.4), spr: 'glow', col: [1, 1, 1], a: big ? 0.4 : (o.chain ? 0.35 : 0.75), add: 1 });
+    if (!big && !o.chain) fx.mist(x, y, r);
     else for (let i = 0; i < 5; i++) { const a = Math.random() * 6.283; fx.add({ x: x + Math.cos(a) * r * 0.85, y: y + Math.sin(a) * r * 0.85, vx: Math.cos(a) * 30, vy: Math.sin(a) * 30, life: 1, size: 40, size1: 90, spr: 'soft', col: U.pick([[1, 0.7, 0.9], [0.7, 0.85, 1], [1, 0.95, 0.7]]), a: 0.25, add: 1, drag: 1 }); }
     for (let i = 0; i < (big ? 26 : 7); i++) { const a = Math.random() * 6.283, rr = r * Math.sqrt(Math.random()); fx.spark(x + Math.cos(a) * rr, y + Math.sin(a) * rr, U.pick([[1, 0.8, 0.95], [0.8, 0.9, 1], [1, 0.95, 0.75]])); }
     // rainbow glitter that hangs in the air where it popped and twinkles while slowly drifting down
@@ -1137,8 +1144,18 @@
       for (let i = 0; i < 3; i++) S.addStar(B.x + U.rand(-200, 200), U.rand(60, 260));
     }
     PR.rewards.push(kind);
+    if (st <= 6) { G.outcome('decor:' + ['pearls', 'stars', 'band', 'hearts', 'tiara', 'aura'][st - 1]); for (let i = 0; i < 16; i++) { const a = i / 16 * Math.PI * 2; fx.add({ x: B.x + Math.cos(a) * B.r, y: B.y + Math.sin(a) * B.r, vx: Math.cos(a) * 40, vy: Math.sin(a) * 40, life: 1.2, size: 18, size1: 0, spr: 'spark', col: ORB[i % 5], add: 1, drag: 1.5 }); } }
     G.outcome('stage:' + st); G.outcome('reward:' + kind);
     G.emit('stageUp', { stage: st, kind });
+  };
+  // where a whole crowd of bubbles burst, a soft rainbow haze and a ring of sparkle stay for a while
+  Wd.clusterMist = function (x, y, r) {
+    const RB = [[1, 0.7, 0.85], [1, 0.9, 0.6], [0.7, 1, 0.8], [0.7, 0.85, 1], [0.85, 0.7, 1]];
+    for (let i = 0; i < 5; i++) fx.add({ x: x + U.rand(-r, r) * 0.5, y: y + U.rand(-r, r) * 0.4, vx: U.rand(-6, 6), vy: U.rand(2, 8), life: U.rand(6, 8), size: r * 0.6, size1: r * 1.1, spr: 'soft', col: RB[i % 5], a: 0.12, add: 1, tw: 1.2 });
+    for (let i = 0; i < 2; i++) fx.add({ x, y, life: 1.2 + i * 0.4, size: r * 0.4, size1: r * (2.4 + i), spr: 'thinring', col: [1, 0.95, 1], a: 0.8, add: 0.6 });
+    for (let i = 0; i < 14; i++) { const a = i / 14 * Math.PI * 2; fx.add({ x: x + Math.cos(a) * r, y: y + Math.sin(a) * r * 0.8, vx: Math.cos(a) * 8, vy: 6, life: U.rand(6, 9), size: U.rand(12, 18), spr: 'spark', col: RB[i % 5], a: 1, add: 1, tw: 4, drag: 0.4 }); }
+    G.audio.play('sparkle');
+    G.outcome('burst:cluster');
   };
   Wd.soapStream = function (n) {
     const f = G.town.fountain;

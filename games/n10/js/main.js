@@ -67,11 +67,12 @@
     G.idleT = 0; G.inputCount++;
     if (G.hint) G.hint.a = 0;
     const comp = G.bubbles.compAt(p.x, p.y, 14);
+    const free = comp ? null : G.bubbles.freeAt(p.x, p.y, 26);
     const B = G.bub;
-    const onBubble = !comp && B.state === 'ok' && U.dist(p.x, p.y, B.x, B.y) < B.r * 0.92 && !G.chars.residentNear(p.x, p.y, 36);
+    const onBubble = !comp && !free && B.state !== 'pop' && U.dist(p.x, p.y, B.x, B.y) < B.r * 0.92 && !G.chars.residentNear(p.x, p.y, 36);
     let cloud = null;
-    if (!comp && !onBubble) for (const cl of G.sky.clouds) if (cl.kind !== 'bank' && !cl.rainCloud && cl.contains(p.x, p.y, 6)) { cloud = cl; break; }
-    I.pointers[e.pointerId] = { id: e.pointerId, x: p.x, y: p.y, x0: p.x, y0: p.y, lx: p.x, ly: p.y, t0: performance.now(), lt: performance.now(), vx: 0, vy: 0, moved: false, mode: null, comp, onBubble, cloud };
+    if (!comp && !free && !onBubble) for (const cl of G.sky.clouds) if (cl.kind !== 'bank' && !cl.rainCloud && cl.contains(p.x, p.y, 6)) { cloud = cl; break; }
+    I.pointers[e.pointerId] = { id: e.pointerId, x: p.x, y: p.y, x0: p.x, y0: p.y, lx: p.x, ly: p.y, t0: performance.now(), lt: performance.now(), vx: 0, vy: 0, moved: false, mode: null, comp, free, onBubble, cloud };
     try { fxc.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
   }
   function onMove(e) {
@@ -89,15 +90,33 @@
       P.moved = true;
       G.stats.drags++;
       if (P.comp && G.bubbles.comps.indexOf(P.comp) >= 0) { P.mode = 'carry'; G.bubbles.holdComp(P.comp, P.id); G.outcome('drag:carry'); }
-      else if (P.onBubble && G.bub.state === 'ok' && !G.bub.grab) {
+      else if (P.free && !P.free.dead) {
+        // a small bubble sticks to the finger and its neighbours come along (no popping: that's what a tap does)
+        P.mode = 'herd'; P.herd = [];
+        for (const f of G.bubbles.frees) {
+          if (f.dead || U.dist(f.x, f.y, P.free.x, P.free.y) > 190) continue;
+          f.herdPid = P.id; f.hox = (f.x - P.free.x) * 0.55; f.hoy = (f.y - P.free.y) * 0.55; f.life = Math.max(f.life, f.age + 40);
+          P.herd.push(f);
+        }
+        G.audio.play('chime', { i: 4, v: 0.5 }); G.chars.riderEmo('amazed', 1.5, 3);
+        G.outcome('drag:herd');
+      }
+      else if (P.onBubble && G.bub.state !== 'pop' && !G.bub.grab) {
         P.mode = 'grab'; G.bub.grab = { x: p.x, y: p.y, pid: P.id, ox: P.x0 - G.bub.x, oy: P.y0 - G.bub.y };
         G.chars.riderEmo('hold', 1.5, 3); G.audio.play('boing', { v: 0.3, p: 0.8 }); G.outcome('drag:grab');
       } else if (P.cloud) { P.mode = 'cloud'; P.cloud.squishV += 1; G.outcome('drag:cloud'); }
       else { P.mode = 'wind'; G.outcome('drag:wind'); }
     }
     if (P.mode === 'wind') G.world.dragWind(p.x, p.y, P.vx, P.vy);
+    else if (P.mode === 'herd') {
+      if (Math.random() < 0.6) G.fx.micro(p.x + U.rand(-12, 12), p.y + U.rand(-12, 12), -P.vx * 0.05, -P.vy * 0.05);
+    }
     else if (P.mode === 'grab' && G.bub.grab) {
       const gb = G.bub.grab; gb.x = p.x - gb.ox * 0.5; gb.y = p.y - gb.oy * 0.5;
+      // a trail of tiny bubbles peels off the back of the big bubble, and small bubbles nearby are drawn along
+      const B = G.bub, sp = Math.hypot(P.vx, P.vy);
+      if (sp > 30 && Math.random() < 0.7) { const a = Math.atan2(-P.vy, -P.vx) + U.rand(-0.6, 0.6); G.fx.micro(B.x + Math.cos(a) * B.r * 0.97, B.y + Math.sin(a) * B.r * 0.97, Math.cos(a) * 30, Math.sin(a) * 30); }
+      for (const f of G.bubbles.frees) if (!f.dead && f.herdPid == null && U.dist(f.x, f.y, B.x, B.y) < B.r + 240) f.followT = G.t + 4;
       // the film gets stirred where the finger holds it
       if (Math.random() < 0.15) G.bubbles.addVortex(U.clamp(gb.ox / G.bub.r, -0.9, 0.9), U.clamp(gb.oy / G.bub.r, -0.9, 0.9), U.clamp((P.vx * gb.oy - P.vy * gb.ox) / (G.bub.r * 300), -2, 2), 0.4);
     } else if (P.mode === 'cloud') {
@@ -118,6 +137,12 @@
     e.preventDefault();
     G.audio.init();
     if (P.mode === 'carry') G.bubbles.dropHeld(P.id);
+    else if (P.mode === 'herd') {
+      // let go: the little flock floats off the way the finger was moving
+      for (const f of P.herd) if (!f.dead) { f.herdPid = null; f.vx = P.vx * 0.3 + U.rand(-20, 20); f.vy = P.vy * 0.3 - 20 + U.rand(-15, 15); }
+      for (let i = 0; i < 6; i++) G.fx.micro(P.x + U.rand(-20, 20), P.y + U.rand(-20, 20), P.vx * 0.1, P.vy * 0.1 - 10);
+      G.audio.play('fluff');
+    }
     else if (P.mode === 'grab') {
       const B = G.bub; B.grab = null;
       G.bubbles.impulse(B, Math.atan2(P.vy, P.vx), 0.3); B.vx += P.vx * 0.12; B.vy += P.vy * 0.12;
@@ -136,7 +161,7 @@
   fxc.addEventListener('pointerdown', onDown, { passive: false });
   fxc.addEventListener('pointermove', onMove, { passive: false });
   fxc.addEventListener('pointerup', onUp, { passive: false });
-  fxc.addEventListener('pointercancel', (e) => { const P = I.pointers[e.pointerId]; if (P && P.mode === 'carry') G.bubbles.dropHeld(P.id); if (P && P.mode === 'grab') G.bub.grab = null; delete I.pointers[e.pointerId]; });
+  fxc.addEventListener('pointercancel', (e) => { const P = I.pointers[e.pointerId]; if (P && P.mode === 'carry') G.bubbles.dropHeld(P.id); if (P && P.mode === 'grab') G.bub.grab = null; if (P && P.herd) for (const f of P.herd) f.herdPid = null; delete I.pointers[e.pointerId]; });
   ['touchstart', 'touchmove', 'touchend', 'gesturestart', 'gesturechange', 'contextmenu', 'dblclick'].forEach((n) => document.addEventListener(n, (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false }));
   document.addEventListener('touchend', () => G.audio.init(), { passive: true });
   document.addEventListener('visibilitychange', () => { if (G.audio.ctx) { if (document.hidden) G.audio.ctx.suspend(); else G.audio.ctx.resume(); } });
@@ -150,6 +175,8 @@
     const BB = G.bubbles, C = G.chars, T = G.town, Wd = G.world, B = G.bub, A = G.audio;
     const done = (what) => { G.lastTap = { what, x, y, t: G.t }; G.outcome('tap:' + what); lookAt(x, y); return what; };
     // a friend bubble: it bursts and lets its treasure fall
+    // the fountain's basin answers first (soap bubbles keep rising just above it)
+    if (Wd.fountainHit(x, y) && y > T.fountain.y - 4) { Wd.tapFountain(); return done('fountain'); }
     // a floating little bubble: it always bursts right there (spray, ring, glitter, a puddle below)
     const fr = BB.freeAt(x, y, 30);
     if (fr) { BB.popFree(fr, 'tap'); return done('free'); }

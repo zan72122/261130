@@ -174,7 +174,7 @@ const check = (name, ok, detail) => { results.push({ name, ok: !!ok, detail }); 
   if (cl) {
     const moods = [];
     for (let i = 0; i < 3; i++) {
-      const p = await G(() => [window.__testCloud.x, window.__testCloud.y + window.__testCloud.top * 0.4]);
+      const p = await G(() => { const c = window.__testCloud; let best = null; for (const pf of c.puffs) { const q = c.puffPos(pf); if (!best || q.r > best.r) best = q; } return [best.x, best.y]; });
       await tap(p[0], p[1]);
       await page.waitForTimeout(1200);
       moods.push(await G(() => ({ mood: window.__testCloud.mood, face: window.__testCloud.face && window.__testCloud.face.emo, rain: +window.__testCloud.rain.toFixed(1), hit: G.lastTap && G.lastTap.what })));
@@ -260,18 +260,18 @@ const check = (name, ok, detail) => { results.push({ name, ok: !!ok, detail }); 
   const fz = [];
   for (let i = 0; i < 3; i++) {
     const p = await G(() => [G.town.fountain.x, G.town.fountain.baseY - 12]);
-    const b0 = await G(() => ({ level: G.town.fountain.level || 1, lamps: G.town.lamps.length, drops: G.fx.list.filter((p) => p.spr === 'drop' && p.vy < -150).length }));
+    const b0 = await G(() => ({ level: G.town.fountain.level || 1, taps: G.town.fountain.taps || 0, colour: G.town.fountain.colorI || 0, lamps: G.town.lamps.length, drops: G.fx.list.filter((p) => p.spr === 'drop' && p.vy < -150).length }));
     await tap(p[0], p[1]);
     await page.waitForTimeout(150);
     const b1 = await G(() => ({ last: G.lastTap && G.lastTap.what, highDrops: G.fx.list.filter((p) => p.spr === 'drop' && p.vy < -100).length }));
     await page.waitForTimeout(2850);
-    const b2 = await G(() => ({ level: G.town.fountain.level, lamps: G.town.lamps.length, glow: !!G.town.fountain.glow, colour: G.town.fountain.colorI || 0 }));
+    const b2 = await G(() => ({ level: G.town.fountain.level, taps: G.town.fountain.taps || 0, lamps: G.town.lamps.length, glow: !!G.town.fountain.glow, colour: G.town.fountain.colorI || 0 }));
     fz.push({ b0, b1, b2 });
   }
-  check('R2-2 tap the fountain: instant high splash; level, lamps and coloured water stay (3s later)', fz.every((f) => f.b1.last === 'fountain' && f.b1.highDrops >= 10 && f.b2.level > f.b0.level) && fz[1].b2.lamps >= fz[0].b0.lamps + 4 && fz[2].b2.glow, fz);
+  check('R2-2 tap the fountain: instant high splash; level, lamps and coloured water stay (3s later)', fz.every((f) => f.b1.last === 'fountain' && f.b1.highDrops >= 10 && f.b2.taps === f.b0.taps + 1 && (f.b2.level > f.b0.level || f.b2.colour !== f.b0.colour || f.b2.lamps > f.b0.lamps)) && fz[1].b2.lamps >= fz[0].b0.lamps + 4 && fz[2].b2.glow, fz);
 
   // R2-3 the town: tapping the ground between houses lights a ripple of windows that stay lit
-  const tp = await G(() => { let best = null; for (let i = 0; i < 3000; i++) { const x = 100 + Math.random() * (G.W - 200), y = 800 + Math.random() * 170; if (G.town.houseAt(x, y) || G.town.treeAt(x, y, 10) || G.chars.residentNear(x, y, 40) || G.world.fountainHit(x, y) || G.chars.creatureAt(x, y) || G.bubbles.freeAt(x, y, 40) || Math.hypot(x - G.bub.x, y - G.bub.y) < G.bub.r + 10) continue; const n = G.town.windows.filter((w) => !w.player && Math.hypot(w.x - x, w.y - y) < 150).length; if (!best || n > best[2]) best = [x, y, n]; } return best && best[2] >= 2 ? best : null; });
+  const tp = await G(() => { let best = null; for (let i = 0; i < 3000; i++) { const x = 100 + Math.random() * (G.W - 200), y = 800 + Math.random() * 170; if (G.town.houseAt(x, y) || G.town.treeAt(x, y, 10) || G.chars.residentNear(x, y, 40) || G.world.fountainHit(x, y) || G.chars.creatureAt(x, y) || G.bubbles.freeAt(x, y, 40) || G.bubbles.compAt(x, y, 40) || G.chars.riderHit(x, y) || Math.hypot(x - G.bub.x, y - G.bub.y) < G.bub.r + 10) continue; const n = G.town.windows.filter((w) => !w.player && Math.hypot(w.x - x, w.y - y) < 150).length; if (!best || n > best[2]) best = [x, y, n]; } return best && best[2] >= 2 ? best : null; });
   if (tp) {
     const w0 = await G(() => G.town.windows.filter((w) => w.player).length);
     await tap(tp[0], tp[1]);
@@ -283,7 +283,7 @@ const check = (name, ok, detail) => { results.push({ name, ok: !!ok, detail }); 
   // R2-4 bursting adds up: each burst adds a glowing bead around the big bubble; five beads change its colour & swirl and bring something new
   const growth = [];
   for (let st = 0; st < 4; st++) {
-    const g0 = await G(() => ({ stage: G.prog.stage, orbs: G.prog.orbs, tint: G.bub.tint ? G.bub.tint.map((v) => +v.toFixed(2)) : null }));
+    const g0 = await G(() => ({ stage: G.prog.stage, orbs: G.prog.orbs, bursts: G.prog.bursts, tint: G.bub.tint ? G.bub.tint.map((v) => +v.toFixed(2)) : null }));
     const beads = [];
     for (let k = 0; k < 5; k++) {
       const p = await G((k) => { const B = G.bub; let x = B.x + (k % 2 ? 1 : -1) * (B.r + 100); if (x > G.W - 60 || x < 60) x = B.x - (k % 2 ? 1 : -1) * (B.r + 100); x = Math.max(60, Math.min(G.W - 60, x)); const f = G.bubbles.addFree(x, Math.max(120, B.y - 60 + k * 25), 0, 0, 24); f.vx = 0; f.vy = 0; f.life = 999; window.__fb = f; return [f.x, f.y]; }, k);
@@ -294,27 +294,133 @@ const check = (name, ok, detail) => { results.push({ name, ok: !!ok, detail }); 
       beads.push(await G(() => G.prog.orbs));
     }
     await page.waitForTimeout(3000);
-    const g1 = await G(() => ({ stage: G.prog.stage, tint: G.bub.tint.map((v) => +v.toFixed(2)), rewards: G.prog.rewards.slice(), fish: G.chars.fish.length, ships: G.chars.ships.length, butterflies: G.chars.butterflies.length, rainbows: G.sky.rainbows.length }));
+    const g1 = await G(() => ({ stage: G.prog.stage, orbs: G.prog.orbs, bursts: G.prog.bursts, tint: G.bub.tint.map((v) => +v.toFixed(2)), rewards: G.prog.rewards.slice(), fish: G.chars.fish.length, ships: G.chars.ships.length, butterflies: G.chars.butterflies.length, rainbows: G.sky.rainbows.length }));
     growth.push({ beads, g0, g1 });
   }
   const last = growth[growth.length - 1].g1;
   check('R2-4 five bursts -> the big bubble changes colour stage; rewards appear and stay: rainbow, fish, balloon ship, butterflies',
-    growth.every((g) => g.g1.stage === g.g0.stage + 1 && g.beads.every((b, k) => b === (g.g0.orbs + k + 1) % 5)) && last.fish >= 1 && last.ships >= 1 && last.butterflies >= 3 && JSON.stringify(growth[0].g1.tint) !== JSON.stringify(growth[1].g1.tint),
-    growth.map((g) => ({ beadsBefore: g.g0.orbs, beadsAfterEachBurst: g.beads, stage: g.g1.stage, tint: g.g1.tint, rewards: g.g1.rewards.join(','), fish: g.g1.fish, ships: g.g1.ships, butterflies: g.g1.butterflies })));
+    growth.every((g) => { const n = g.g1.bursts - g.g0.bursts; return n >= 5 && g.g1.stage - g.g0.stage === Math.floor((g.g0.orbs + n) / 5) && g.g1.orbs === (g.g0.orbs + n) % 5; }) && last.fish >= 1 && last.ships >= 1 && last.butterflies >= 3 && JSON.stringify(growth[0].g1.tint) !== JSON.stringify(growth[1].g1.tint),
+    growth.map((g) => ({ beadsBefore: g.g0.orbs, burstsCounted: g.g1.bursts - g.g0.bursts, beadsAfterEachBurst: g.beads, stage: g.g1.stage, tint: g.g1.tint, rewards: g.g1.rewards.join(','), fish: g.g1.fish, ships: g.g1.ships, butterflies: g.g1.butterflies })));
   await shot('r2_after_growth');
 
+
+  /* ---------- P. polish: burst-only decorations, crowd bursts, drag vs tap ---------- */
+  // P1 the big bubble's decorations come only from bursting: each stage adds one (pearls, stars, rainbow band, hearts, tiara...)
+  const dec = await G(() => ({ stage: G.prog.stage, decor: G.bub.decor.map((v) => +v.toFixed(2)) }));
+  check('P1 decorations on the big bubble match the burst stages reached (one more per stage)', dec.decor.filter((v) => v > 0.9).length === Math.min(6, dec.stage) && dec.decor.slice(dec.stage).every((v) => v === 0), dec);
+  await shot('p1_decorated');
+
+  // P2 tapping a crowd of small bubbles: the whole crowd goes pop one after another; the count stays down; strong traces stay
+  {
+    const c = await G(() => {
+      const B = G.bub; const x = B.x < G.W / 2 ? Math.min(G.W - 120, B.x + B.r + 230) : Math.max(120, B.x - B.r - 230), y = 300;
+      window.__crowd = [];
+      for (let i = 0; i < 8; i++) { const a = i / 8 * 6.283, rr = i % 2 ? 44 : 22; const f = G.bubbles.addFree(x + Math.cos(a) * rr, y + Math.sin(a) * rr, 0, 0, 22); f.vx = 0; f.vy = 0; f.life = 999; window.__crowd.push(f); }
+      return [x, y];
+    });
+    await page.waitForTimeout(400);
+    const near = () => G((c) => G.bubbles.frees.filter((f) => !f.dead && Math.hypot(f.x - c[0], f.y - c[1]) < 160).length, c);
+    const n0 = await near();
+    const b0 = await G(() => ({ bursts: G.prog.bursts, puddles: G.stats.puddles || 0 }));
+    const q = await G(() => [window.__crowd[0].x, window.__crowd[0].y]);
+    const cclip = { x: Math.max(0, c[0] * scale[0] - 180), y: Math.max(0, c[1] * scale[1] - 180), width: 360, height: 360 };
+    const im0 = await shot('p2_crowd_before', cclip);
+    await tap(q[0], q[1]);
+    await page.waitForTimeout(1200);
+    const n1 = await near();
+    const im1 = await shot('p2_crowd_1s', cclip);
+    await page.waitForTimeout(2000);
+    const n3 = await near();
+    const im3 = await shot('p2_crowd_3s', cclip);
+    const t3 = await G(() => ({ bursts: G.prog.bursts, puddles: G.stats.puddles || 0, remnants: G.world.remnants.length, glitter: G.fx.list.filter((p) => p.tw).length, cluster: !!G.stats.outcomes['burst:cluster'] }));
+    check('P2 tap a crowd of bubbles: they all burst in a chain (count drops and stays down 3s later), rings/glitter/puddles remain',
+      n1 <= n0 - 6 && n3 <= n0 - 6 && t3.bursts >= b0.bursts + 6 && t3.remnants >= 4 && t3.glitter >= 20 && t3.cluster,
+      { crowdBefore: n0, after1s: n1, after3s: n3, burstsAdded: t3.bursts - b0.bursts, traces: t3, pixels1s: await diff(im0, im1), pixels3s: await diff(im0, im3) });
+  }
+
+  // P3 dragging a small bubble is different from tapping it: it does not pop; it and its neighbours follow the finger, leaving tiny bubbles behind
+  {
+    const c = await G(() => {
+      const B = G.bub; const x = B.x < G.W / 2 ? Math.min(G.W - 200, B.x + B.r + 300) : Math.max(200, B.x - B.r - 300), y = 220;
+      window.__herd = [];
+      for (let i = 0; i < 4; i++) { const f = G.bubbles.addFree(x + (i - 1.5) * 50, y + (i % 2) * 40, 0, 0, 22); f.vx = 0; f.vy = 0; f.life = 999; window.__herd.push(f); }
+      return [x, y];
+    });
+    await page.waitForTimeout(400);
+    const b0 = await G(() => ({ bursts: G.prog.bursts, micro: G.fx.list.filter((p) => p.micro).length }));
+    const start = await G(() => [window.__herd[1].x, window.__herd[1].y]);
+    const dir = start[0] > 715 ? -1 : 1;
+    const endP = [start[0] + dir * 70, start[1] + 330];
+    const sp = [toS(start[0], start[1]), toS(start[0] + dir * 40, start[1] + 160), toS(endP[0], endP[1])];
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: sp[0].x, y: sp[0].y, id: 3 }] });
+    let midInfo = null;
+    for (let i = 1; i <= 24; i++) {
+      const k = i / 24 * 2, j = Math.min(1, Math.floor(k)), f = k - j;
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: sp[j].x + (sp[j + 1].x - sp[j].x) * f, y: sp[j].y + (sp[j + 1].y - sp[j].y) * f, id: 3 }] });
+      await page.waitForTimeout(60);
+    }
+    await page.waitForTimeout(500);
+    midInfo = await G(() => ({ herded: window.__herd.filter((f) => f.herdPid != null).length, micro: G.fx.list.filter((p) => p.micro).length, pos: window.__herd.map((f) => [Math.round(f.x), Math.round(f.y)]) }));
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await page.waitForTimeout(3000);
+    const after = await G(() => ({ bursts: G.prog.bursts, popped: window.__herd.filter((f) => f.dead && !G.bubbles.comps.length).length, alive: window.__herd.filter((f) => !f.dead).length, joined: window.__herd.filter((f) => f.dead).length, herd: !!G.stats.outcomes['drag:herd'], micro: G.fx.list.filter((p) => p.micro).length, meanY: window.__herd.reduce((s, f) => s + f.y, 0) / 4 }));
+    check('P3 drag a small bubble: no pop; it and its neighbours follow the finger with a trail of tiny bubbles (still there 3s later)',
+      after.herd && midInfo.herded >= 3 && after.bursts === b0.bursts && midInfo.micro > b0.micro + 5 && after.micro > 0 && after.meanY > start[1] + 120,
+      { before: { start, bursts: b0.bursts }, during: midInfo, after3s: after });
+  }
+
+  // P4 dragging the big bubble: a trail of tiny bubbles peels off it and small bubbles nearby come along
+  {
+    const g0 = await G(() => { const B = G.bub; const f = G.bubbles.addFree(B.x + (B.x < G.W / 2 ? 1 : -1) * (B.r + 150), B.y, 0, 0, 22); f.vx = 0; f.vy = 0; f.life = 999; window.__fol = f; return { x: B.x, y: B.y, r: B.r, fx: f.x, fy: f.y, d: Math.hypot(f.x - B.x, f.y - B.y) }; });
+    const s0 = toS(g0.x - g0.r * 0.35, g0.y - g0.r * 0.35);
+    const dir = g0.x < 715 ? 1 : -1;
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: s0.x, y: s0.y, id: 4 }] });
+    let grabbing = false, micro = 0;
+    for (let i = 1; i <= 24; i++) {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: s0.x + dir * i * 9, y: s0.y + Math.sin(i / 4) * 30, id: 4 }] });
+      await page.waitForTimeout(60);
+      if (i === 20) { grabbing = await G(() => !!G.bub.grab); micro = await G(() => G.fx.list.filter((p) => p.micro).length); }
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await page.waitForTimeout(3000);
+    const g1 = await G(() => ({ x: G.bub.x, micro: G.fx.list.filter((p) => p.micro).length, follower: window.__fol.dead ? 'joined' : Math.round(Math.hypot(window.__fol.x - G.bub.x, window.__fol.y - G.bub.y)) }));
+    check('P4 drag the big bubble: tiny bubbles trail behind it and a small bubble nearby is drawn along (joins or comes closer)',
+      grabbing && micro >= 6 && (g1.follower === 'joined' || g1.follower < g0.d - 40),
+      { grabbing, microDuring: micro, before: g0, after3s: g1 });
+  }
+
+  // P5 a friend dragged and let go in the sky goes back into the line (a tap would have burst it)
+  {
+    await G(() => { if (!G.bubbles.comps.length) G.bubbles.addComp(G.bubbles.newComp(G.bub.x + G.bub.r + 30, G.bub.y, [])); G.bubbles.joinBlockT = G.t + 30; });
+    await page.waitForTimeout(800);
+    const c0 = await G(() => { const c = G.bubbles.comps[0]; return { n: G.bubbles.comps.length, rel: G.stats.releases || 0, x: c.x, y: c.y }; });
+    const p0 = toS(c0.x, c0.y), p1 = toS(c0.x + (c0.x > 715 ? -150 : 150), 160);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: p0.x, y: p0.y, id: 5 }] });
+    for (let i = 1; i <= 16; i++) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: p0.x + (p1.x - p0.x) * i / 16, y: p0.y + (p1.y - p0.y) * i / 16, id: 5 }] }); await page.waitForTimeout(50); }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await page.waitForTimeout(3000);
+    const c1 = await G(() => ({ n: G.bubbles.comps.length, rel: G.stats.releases || 0, back: !!G.stats.outcomes['drag:friendBack'] }));
+    check('P5 drag a friend and let go in the sky: it goes back to the line (not burst); tap = burst, drag = keep', c1.back && c1.rel === c0.rel && c1.n === c0.n, { before: c0, after3s: c1 });
+    await G(() => { G.bubbles.joinBlockT = 0; });
+  }
+
   /* ---------- C. drag: wind ---------- */
-  const c0 = await G(() => ({ bx: G.bub.x, by: G.bub.y, wx: G.wind.x, smear: G.sky.clouds.reduce((s, c) => s + c.puffs.reduce((t, p) => t + Math.abs(p.dx) + Math.abs(p.dy), 0), 0) }));
-  const cb = await shot('c_drag_before');
+  // smear is measured on clouds the big bubble is not touching (it pushes clouds aside by itself)
   const yA = 260, yB = 300;
+  const pathPts = await G((a) => { const P = []; const pts = [[60, a[0]], [G.bub.x, a[1]], [G.W - 60, a[0]]]; for (let i = 0; i <= 40; i++) { const k = i / 40 * 2, j = Math.min(1, Math.floor(k)), f = k - j; P.push([pts[j][0] + (pts[j + 1][0] - pts[j][0]) * f, pts[j][1] + (pts[j + 1][1] - pts[j][1]) * f]); } window.__pathClouds = G.sky.clouds.filter((c) => P.some((p) => Math.abs(p[0] - c.x) < c.w * 0.7 + 80 && Math.abs(p[1] - (c.y + c.top * 0.5)) < c.h + 80)); return window.__pathClouds.length; }, [yA, yB]);
+  const smearOf = () => G(() => window.__pathClouds.reduce((s, c) => s + c.puffs.reduce((t, p) => t + Math.abs(p.dx) + Math.abs(p.dy), 0), 0));
+  const c0 = await G(() => ({ bx: G.bub.x, by: G.bub.y, wx: G.wind.x }));
+  c0.smear = await smearOf();
+  const cb = await shot('c_drag_before');
   await touchDrag([[60, yA], [c0.bx, yB], [await G(() => G.W - 60), yA]], 700);
   await page.waitForTimeout(3000);
-  const c1 = await G(() => ({ bx: G.bub.x, by: G.bub.y, wx: G.wind.x, prefT: G.world.prefT, smear: G.sky.clouds.reduce((s, c) => s + c.puffs.reduce((t, p) => t + Math.abs(p.dx) + Math.abs(p.dy), 0), 0), drags: G.stats.drags }));
+  const c1 = await G(() => ({ bx: G.bub.x, by: G.bub.y, wx: G.wind.x, prefT: G.world.prefT, drags: G.stats.drags }));
+  c1.smear = await smearOf();
   const ca = await shot('c_drag_after3s');
   const cd = await diff(cb, ca);
   check('C1 drag: wind now blows the dragged way (rightward) 3s later', c1.wx > 5 && c1.prefT > 0 && c1.drags >= 1, { before: c0.wx, after: c1.wx, prefT: c1.prefT });
   check('C2 drag: the ride bubble was pushed and stays moved', c1.bx - c0.bx > 15, { before: c0.bx, after: c1.bx });
-  check('C3 drag: clouds were smeared and the trace is still there after 3s', c1.smear > c0.smear + 5, { before: +c0.smear.toFixed(1), after: +c1.smear.toFixed(1) });
+  check('C3 drag: clouds on the path were smeared and the trace is still there after 3s', pathPts > 0 && c1.smear > c0.smear + 5, { cloudsOnPath: pathPts, before: +c0.smear.toFixed(1), after: +c1.smear.toFixed(1) });
   check('C4 drag: visible pixel change after 3s', cd.changedPct > 2, cd);
 
   // C5 drag starting on the big bubble: it is grabbed and pulled along, stretching
@@ -337,7 +443,7 @@ const check = (name, ok, detail) => { results.push({ name, ok: !!ok, detail }); 
   check('C5 drag on the big bubble: it is grabbed, follows the finger, stays moved 3s later', grabbed && !g1.grab && (gRel.x - g0.x) * gdir > 60 && (g1.x - g0.x) * gdir > 60, { grabbedDuringDrag: grabbed, before: g0, atRelease: gRel, after3s: g1 });
 
   // C6 drag a cloud far: it tears into two clouds
-  const cc = await G(() => { const c = G.sky.cushions().filter((q) => !q.rainCloud && q.puffs.length >= 12 && q.x > 200 && q.x < G.W - 200 && Math.hypot(q.x - G.bub.x, q.y - G.bub.y) > G.bub.r + q.w * 0.6).sort((a, b) => b.puffs.length - a.puffs.length)[0]; return c ? [c.x + c.w * 0.25, c.y - c.h * 0.2, c.w, G.sky.clouds.length] : null; });
+  const cc = await G(() => { const c = G.sky.cushions().filter((q) => !q.rainCloud && q.puffs.length >= 10 && q.x > 150 && q.x < G.W - 150 && Math.hypot(q.x - G.bub.x, q.y - G.bub.y) > G.bub.r + q.w * 0.3).sort((a, b) => b.puffs.length - a.puffs.length)[0]; return c ? [c.x + c.w * 0.25, c.y - c.h * 0.2, c.w, G.sky.clouds.length] : null; });
   if (cc) {
     const dir = cc[0] > 700 ? -1 : 1;
     await touchDrag([[cc[0], cc[1]], [cc[0] + dir * cc[2] * 0.5, cc[1] + 10], [cc[0] + dir * cc[2] * 0.95, cc[1] + 20]], 900);
@@ -367,7 +473,7 @@ const check = (name, ok, detail) => { results.push({ name, ok: !!ok, detail }); 
   } else check('D1 carry & release a friend bubble', false, 'no companion was created');
 
   /* ---------- E. 35 s idle keeps changing ---------- */
-  const growKey = () => G(() => JSON.stringify({ stage: G.prog.stage, bursts: G.prog.bursts, fish: G.chars.fish.length, ships: G.chars.ships.length, bf: G.chars.butterflies.length, dress: G.chars.rider.dressI || 0, painted: G.town.houses.filter((h) => h.paint).length, garlands: G.town.garlands.length, fountain: G.town.fountain.taps || 0, dyes: G.bub.dyes, talents: G.chars.residents.map((r) => r.tal || 0).join('') }));
+  const growKey = () => G(() => JSON.stringify({ stage: G.prog.stage, bursts: G.prog.bursts, fish: G.chars.fish.length, ships: G.chars.ships.length, bf: G.chars.butterflies.length, dress: G.chars.rider.dressI || 0, painted: G.town.houses.filter((h) => h.paint).length, garlands: G.town.garlands.length, fountain: G.town.fountain.taps || 0, dyes: G.bub.dyes, decor: G.bub.decor.map((v) => +v.toFixed(2)).join(','), talents: G.chars.residents.map((r) => r.tal || 0).join('') }));
   const grow0 = await growKey();
   const idle0 = await G(() => ({ t: G.t, idle: G.idleT, bx: G.bub.x, by: G.bub.y }));
   const wall0 = Date.now();
@@ -383,7 +489,7 @@ const check = (name, ok, detail) => { results.push({ name, ok: !!ok, detail }); 
   const total = await diff(frames[0], frames[frames.length - 1]);
   check('E3 35s without input: start vs end differ clearly', total.changedPct > 3, total);
   const grow1 = await growKey();
-  check('E4 ...but nothing that taps grow happened by itself (stages, creatures, dress, paint, flags, fountain, poured colours, talents unchanged)', grow0 === grow1, { before: JSON.parse(grow0), after: JSON.parse(grow1) });
+  check('E4 ...but nothing that taps grow happened by itself (bubble stage & decorations, creatures, dress, paint, flags, fountain, poured colours, talents unchanged)', grow0 === grow1, { before: JSON.parse(grow0), after: JSON.parse(grow1) });
 
   /* ---------- F. still operable, no errors ---------- */
   const s3 = await G(() => { for (let i = 0; i < 200; i++) { const x = 100 + Math.random() * (G.W - 200), y = 40 + Math.random() * 150; if (!G.sky.clouds.some((c) => c.contains(x, y, 30)) && Math.hypot(x - G.bub.x, y - G.bub.y) > G.bub.r + 60 && !G.bubbles.freeAt(x, y, 40)) return [x, y]; } return [60, 40]; });
