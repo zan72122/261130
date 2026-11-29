@@ -1,0 +1,652 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>🌈</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+html,body{width:100%;height:100%;overflow:hidden;background:#8ecfff;touch-action:none}
+canvas{display:block;width:100%;height:100%;touch-action:none}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+(() => {
+'use strict';
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d', { alpha: false });
+let W = 1024, H = 768, DPR = 1, baseScale = 1;
+const resize = () => {
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  W = window.innerWidth; H = window.innerHeight;
+  canvas.width = Math.round(W * DPR); canvas.height = Math.round(H * DPR);
+  baseScale = Math.min(W / 1040, H / 650);
+};
+window.addEventListener('resize', resize);
+resize();
+
+// --- Canvas primitives (all iPadOS Safari safe) ---
+const circ = (x, y, r, fill, stroke, lw) => {
+  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
+  if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+  if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw || 2; ctx.stroke(); }
+};
+const ell = (x, y, rx, ry, fill, stroke, lw, rot) => {
+  ctx.beginPath(); ctx.ellipse(x, y, rx, ry, rot || 0, 0, Math.PI * 2);
+  if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+  if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw || 2; ctx.stroke(); }
+};
+const rrect = (x, y, w, h, r) => {
+  const rad = Math.min(r, w * 0.5, h * 0.5);
+  ctx.beginPath(); ctx.moveTo(x + rad, y);
+  ctx.arcTo(x + w, y, x + w, y + h, rad); ctx.arcTo(x + w, y + h, x, y + h, rad);
+  ctx.arcTo(x, y + h, x, y, rad); ctx.arcTo(x, y, x + w, y, rad); ctx.closePath();
+};
+
+// --- Gentle WebAudio synth (starts on first tap) ---
+let ac = null, master = null;
+const ensureAudio = () => {
+  if (!ac) {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return null;
+    ac = new Ctx(); master = ac.createGain(); master.gain.value = 0.34; master.connect(ac.destination);
+  }
+  if (ac.state === 'suspended') ac.resume().catch(() => {});
+  return ac;
+};
+const SCALE = [261.63, 293.66, 329.63, 392.00, 440.00, 523.25, 587.33, 659.25, 739.99, 783.99, 880.00, 1046.50, 1174.66, 1318.51, 1567.98];
+const tone = (freq, t0, dur, type, vol, glideTo) => {
+  if (!ac || !master) return;
+  const o = ac.createOscillator(), g = ac.createGain();
+  o.type = type || 'sine'; o.frequency.setValueAtTime(freq, t0);
+  if (glideTo) o.frequency.exponentialRampToValueAtTime(glideTo, t0 + dur);
+  g.gain.setValueAtTime(0.0001, t0); g.gain.linearRampToValueAtTime(vol, t0 + 0.015);
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  o.connect(g); g.connect(master); o.start(t0); o.stop(t0 + dur + 0.02);
+};
+const playRaindrop = step => {
+  const a = ensureAudio(); if (!a) return;
+  const t = a.currentTime, b = 360 + Math.min(step, 24) * 16;
+  tone(b, t, 0.14, 'sine', 0.24, b * 1.65); tone(b * 2.02, t + 0.02, 0.09, 'sine', 0.08, b * 2.4);
+};
+const playRainbowArpeggio = (count, kind) => {
+  const a = ensureAudio(); if (!a) return;
+  const t = a.currentTime + 0.03;
+  const root = Math.min(count - 1, 10) + (Math.floor(Math.max(0, count - 11) / 3) % 3);
+  const notes = count === 1 ? 2 : count < 4 ? 3 : count < 9 ? 4 : 5;
+  const iv = kind === 'glass' ? [0, 2, 4, 6, 7] : kind === 'bell' ? [0, 2, 3, 5, 7] : kind === 'double' ? [0, 1, 3, 5, 6] : [0, 2, 4, 5, 7];
+  const wave = (kind === 'kalimba' || kind === 'harp') ? 'triangle' : 'sine';
+  for (let k = 0; k < notes; k++) {
+    const idx = Math.min(SCALE.length - 1, root + iv[k]);
+    const f = SCALE[idx] * (root + iv[k] >= SCALE.length ? 1.5 : 1);
+    const dt0 = k * (kind === 'double' ? 0.048 : 0.062);
+    const dur = kind === 'bell' ? 0.95 : kind === 'glass' ? 0.85 : 0.62;
+    const v = (0.16 / Math.sqrt(notes)) * (1 - k * 0.07);
+    tone(f, t + dt0, dur, wave, v);
+    if (kind !== 'harp' && kind !== 'kalimba') tone(f * 2, t + dt0 + 0.01, dur * 0.65, 'sine', v * 0.35);
+  }
+};
+const playSplash = bright => { const a = ensureAudio(); if (a) { const f = (bright ? 580 : 420) + Math.random() * 180; tone(f, a.currentTime, 0.13, 'sine', 0.1, f * 1.45); } };
+const playChirp = seed => { const a = ensureAudio(); if (a) { const t = a.currentTime, f = 520 + (seed % 5) * 65; tone(f, t, 0.11, 'sine', 0.14, f * 1.32); tone(f * 1.25, t + 0.09, 0.14, 'triangle', 0.13, f * 1.55); } };
+const playFanfare = () => {
+  const a = ensureAudio(); if (!a) return;
+  [0, 2, 4, 5, 7, 9, 11, 13, 14].forEach((s, i) => {
+    tone(SCALE[s], a.currentTime + i * 0.075, 1.1, 'triangle', 0.14);
+    tone(SCALE[s] * 2, a.currentTime + i * 0.075 + 0.01, 0.7, 'sine', 0.05);
+  });
+};
+
+// --- 8 Distinct Rainbow Types (shuffled bag, never repeats back-to-back) ---
+const STYLES = [
+  { mode: 'normal', sound: 'harp', thick: 24, cols: ['#ff7b89', '#ffb469', '#ffe875', '#8be89e', '#76d4ff', '#9aa6ff', '#d29eff'] },
+  { mode: 'normal', sound: 'harp', thick: 24, cols: ['#ff6fa8', '#ff9ec7', '#ffc7df', '#ffe6f0', '#ffb3ba', '#f398e8'] },
+  { mode: 'normal', sound: 'glass', thick: 24, cols: ['#5ee7df', '#72c6ff', '#7ca8ff', '#a8f9ff', '#8ef0c8', '#b7d4ff'] },
+  { mode: 'double', sound: 'double', thick: 25, cols: ['#ff8896', '#ffd275', '#8bf0b8', '#7cd6ff', '#c9a0ff'] },
+  { mode: 'sparkle', sound: 'bell', thick: 25, cols: ['#ffe98a', '#ffd2a6', '#d8b4ff', '#9be7ff', '#fff6cc'] },
+  { mode: 'normal', sound: 'kalimba', thick: 24, cols: ['#ff7d78', '#ffa463', '#ffd46e', '#ff9eb5', '#d59bf6', '#ffe7a8'] },
+  { mode: 'dew', sound: 'glass', thick: 24, cols: ['#88f2a2', '#b8f79c', '#7ce8dc', '#9be3ff', '#e8ffb5'] },
+  { mode: 'dots', sound: 'bell', thick: 26, cols: ['#ffa8d8', '#a8e4ff', '#d6b8ff', '#fff0b8', '#ffbce0'] }
+];
+let styleBag = [], lastStyle = -1;
+const nextStyle = first => {
+  if (first) return (lastStyle = 0);
+  if (!styleBag.length) {
+    styleBag = [0, 1, 2, 3, 4, 5, 6, 7];
+    for (let i = 7; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [styleBag[i], styleBag[j]] = [styleBag[j], styleBag[i]]; }
+    if (styleBag[7] === lastStyle) [styleBag[0], styleBag[7]] = [styleBag[7], styleBag[0]];
+  }
+  return (lastStyle = styleBag.pop());
+};
+
+// --- World State & Geometry ---
+let time = 0, firstTapped = false, familyCelebrated = false, familySpawned = false;
+const cam = { y: -10, zoom: 1, ty: -10, tzoom: 1 };
+const cloud = { x: -290, y: -165, sx: 1, sy: 1, vx: 0, vy: 0, rot: 0, vrot: 0, happyT: 0, blinkT: 2.5, blink: 0, dripT: 1.2, lureT: 0, scale: 1 };
+const rainbows = [], drops = [], riverStains = [], ripples = [], particles = [], housePuffs = [], beams = [];
+
+const hillY = x => { const v = Math.min(1, Math.max(0, (Math.abs(x) - 120) / 280)); return 228 - v * v * (3 - 2 * v) * 38 + Math.sin(x * 0.0045) * 9; };
+const arcSpec = i => ({ cx: 0, cy: 205, rx: 288 + i * 22, ry: 202 + i * 24 });
+const arcPoint = (i, t, wob) => {
+  const sp = arcSpec(i), a = Math.PI * (1 - t), w = (wob || 0) * Math.sin(t * Math.PI);
+  return { x: sp.cx + Math.cos(a) * (sp.rx + w * 0.4), y: sp.cy - Math.sin(a) * (sp.ry + w) };
+};
+const screenToWorld = (sx, sy) => { const s = baseScale * cam.zoom; return { x: (sx - W * 0.5) / s, y: (sy - H * 0.5) / s + cam.y }; };
+
+const bgClouds = Array.from({ length: 7 }, (_, i) => ({ x: -1100 + i * 360 + Math.random() * 120, y: -120 - (i % 4) * 185 + Math.random() * 60, s: 0.7 + (i % 3) * 0.35, v: 8 + (i % 3) * 5 }));
+const motes = Array.from({ length: 26 }, () => ({ x: (Math.random() - 0.5) * 1600, y: -700 + Math.random() * 1000, r: 1.5 + Math.random() * 2.5, p: Math.random() * Math.PI * 2, s: 0.5 + Math.random() * 0.9 }));
+const flora = Array.from({ length: 42 }, (_, i) => {
+  const fx = (i < 21 ? -1 : 1) * (165 + Math.random() * 780);
+  return { x: fx, y: hillY(fx) + 4 + Math.random() * 34, h: 9 + Math.random() * 12, flower: i % 3 === 0, col: ['#fff4a3', '#ffb3d9', '#b8e8ff', '#ffd6a5', '#ffffff'][i % 5], p: Math.random() * Math.PI * 2 };
+});
+const puddles = [
+  { x: -375, y: 214, rx: 46, ry: 13, tint: '#8dd8ff', tintA: 0 },
+  { x: -210, y: 228, rx: 34, ry: 10, tint: '#b5e8ff', tintA: 0 },
+  { x: 245, y: 226, rx: 38, ry: 11, tint: '#9ce0ff', tintA: 0 },
+  { x: 405, y: 212, rx: 48, ry: 13, tint: '#a8e2ff', tintA: 0 }
+];
+const HA = arcPoint(19, 0.56, 0);
+const house = { x: HA.x + 8, y: HA.y - 12, doorOpen: 0, bounce: 0, bounceV: 0, puffT: 0.4 };
+
+const KINDS = [
+  { kind: 'bunny', body: '#fff7f2', ear: '#ffb7cc', accent: '#ff8fb1' },
+  { kind: 'bear', body: '#d89b6a', ear: '#f4d2b0', accent: '#ff7b89' },
+  { kind: 'cat', body: '#ffc48a', ear: '#ffe4c4', accent: '#79c9ff' },
+  { kind: 'duck', body: '#ffe46b', ear: '#ff9d47', accent: '#ff9d47' },
+  { kind: 'fox', body: '#ff9466', ear: '#fff6ee', accent: '#9ae6b4' },
+  { kind: 'lamb', body: '#fffaf0', ear: '#f9c2cf', accent: '#c4b5fd' }
+];
+const animals = [];
+const makeAnimal = (kIdx, x, state, opts) => {
+  const a = Object.assign({
+    ...KINDS[kIdx % KINDS.length], id: animals.length, x, y: hillY(x), dir: 1, state,
+    rbIdx: 0, t: 0, speed: 0.14 + Math.random() * 0.05, hop: 0, hopV: 0, happyT: 0, clapT: 0,
+    breathP: Math.random() * Math.PI * 2, blinkT: 1.5 + Math.random() * 3, blink: 0, idleHopT: 2 + Math.random() * 4, scale: 1
+  }, opts || {});
+  animals.push(a); return a;
+};
+makeAnimal(0, -345, 'wait'); makeAnimal(1, -415, 'wait'); makeAnimal(2, -268, 'wait');
+const FAMILY = [{ k: 1, ox: -52, oy: 10, s: 1.12 }, { k: 0, ox: -16, oy: 12, s: 1.02 }, { k: 3, ox: 48, oy: 14, s: 0.78 }, { k: 2, ox: 78, oy: 12, s: 0.85 }];
+
+// --- Spawners & Actions ---
+const spawnSparkles = (x, y, count, col, kind) => {
+  for (let i = 0; i < count; i++) {
+    const a = Math.random() * Math.PI * 2, sp = 35 + Math.random() * 125;
+    particles.push({
+      x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - (kind === 'heart' ? 45 : 25),
+      r: (kind === 'heart' ? 7 : 3) + Math.random() * 4.5, life: 0, maxLife: 0.65 + Math.random() * 0.75,
+      col: col || ['#fff59d', '#ffb3d9', '#9be7ff', '#c8ffd4', '#e3b8ff'][i % 5],
+      kind: kind || (i % 3 === 0 ? 'star' : 'dot'), rot: Math.random() * Math.PI
+    });
+  }
+};
+const spawnDrop = (x, y, col, fromRb) => {
+  if (drops.length > 90) return null;
+  const d = { x, y, vx: (Math.random() - 0.5) * 16, vy: 15 + Math.random() * 25, r: fromRb ? 3.5 + Math.random() * 3 : 2.5 + Math.random() * 1.8, col, fromRb };
+  drops.push(d); return d;
+};
+const addRiverStain = (x, y, col) => {
+  riverStains.push({ x, y: Math.max(226, Math.min(345, y)), rx: 8, ry: 3.5, maxRx: 54 + Math.random() * 68, maxRy: 11 + Math.random() * 11, col, alpha: 0.46, phase: Math.random() * Math.PI * 2, drift: (Math.random() - 0.5) * 10 });
+  if (riverStains.length > 78) riverStains.shift();
+};
+const updateCameraTarget = () => {
+  const n = rainbows.length;
+  if (n <= 2) { cam.tzoom = 1; cam.ty = -12; return; }
+  const sp = arcSpec(Math.max(n - 1, 2));
+  const topY = sp.cy - sp.ry - (n >= 14 ? 145 : 70);
+  const desiredTop = n >= 12 ? Math.min(topY, house.y - 115) : topY;
+  cam.tzoom = Math.max(0.32, Math.min(1, Math.min(1040 / Math.max(1040, sp.rx * 2.18), 650 / (335 - desiredTop))));
+  cam.ty = (desiredTop + 335) * 0.5;
+};
+
+function spawnRainbow() {
+  firstTapped = true;
+  const idx = rainbows.length, style = STYLES[nextStyle(idx === 0)];
+  cloud.vx += 4.2; cloud.vy -= 4.8; cloud.vrot += (Math.random() > 0.5 ? 1 : -1) * 1.1; cloud.happyT = 0.85;
+  const mainCol = style.cols[Math.floor(Math.random() * style.cols.length)];
+  spawnSparkles(cloud.x + 25, cloud.y + 18, 12, mainCol, 'star');
+  const foot = arcPoint(idx, 0.04, 0);
+  beams.push({ x0: cloud.x + 15, y0: cloud.y + 24, x1: foot.x, y1: foot.y, col: mainCol, life: 0 });
+  for (let i = 0; i < 4; i++) spawnDrop(cloud.x - 45 + Math.random() * 90, cloud.y + 38, style.cols[i % style.cols.length], true);
+
+  const sc = style.mode === 'sparkle' ? 18 : style.mode === 'dew' ? 12 : style.mode === 'dots' ? 14 : 6;
+  rainbows.push({
+    idx, style, progress: 0, wobble: 16, wobbleV: 0, phase: Math.random() * Math.PI * 2,
+    dripT: 0.35 + Math.random() * 0.7, glintT: 0,
+    sparks: Array.from({ length: sc }, () => ({ t: 0.06 + Math.random() * 0.88, off: (Math.random() - 0.5) * 0.7, p: Math.random() * Math.PI * 2, s: 0.7 + Math.random() * 0.8 }))
+  });
+
+  const n = rainbows.length;
+  playRaindrop(n); playRainbowArpeggio(n, style.sound);
+  animals.forEach((a, i) => { a.happyT = Math.max(a.happyT, 1.1); if (a.hop <= 0.1 && i % 2 === n % 2) a.hopV = 120 + Math.random() * 50; });
+
+  if (n === 3 && animals[0] && animals[0].state === 'wait') {
+    const b = animals[0]; b.state = 'cross'; b.rbIdx = 1; b.t = 0.02; b.dir = 1; b.happyT = 2.4;
+    playChirp(0); spawnSparkles(b.x, b.y - 25, 8, '#ff9ec7', 'heart');
+  } else if ([5, 7, 10, 13, 16, 19].includes(n)) {
+    let w = animals.find(a => a.state === 'wait');
+    if (!w && animals.length < 9) w = makeAnimal(animals.length, -440 - Math.random() * 90, 'wait');
+    if (w) { w.state = 'cross'; w.rbIdx = Math.max(0, n - 2); w.t = 0.02; w.dir = 1; w.happyT = 2.2; playChirp(w.id); spawnSparkles(w.x, w.y - 24, 7, '#ffe875', 'heart'); }
+  } else if (n > 20 && n % 4 === 0) {
+    animals.forEach(a => { if (a.state === 'family' || a.state === 'right') { a.hopV = Math.max(a.hopV, 145); a.clapT = 1.6; } });
+  }
+
+  if (n >= 20 && !familyCelebrated) {
+    familyCelebrated = true; house.bounceV = 8; playFanfare();
+    spawnSparkles(house.x, house.y - 25, 28, null, 'heart'); spawnSparkles(house.x, house.y - 45, 26, null, 'star');
+    if (!familySpawned) {
+      familySpawned = true;
+      FAMILY.forEach((fm, i) => {
+        const fa = makeAnimal(fm.k, house.x + fm.ox, 'family', { y: house.y + fm.oy, homeX: house.x + fm.ox, homeY: house.y + fm.oy, scale: fm.s, dir: -1, happyT: 6, clapT: 5, hopV: 130 + i * 25 });
+        spawnSparkles(fa.x, fa.y - 20, 6, '#ffb3d9', 'heart');
+      });
+    }
+    const climber = animals.find(a => a.state === 'right' || a.state === 'climb');
+    if (climber) { climber.state = 'climb'; climber.rbIdx = 19; }
+  }
+  updateCameraTarget();
+}
+
+// --- Pointer Input ---
+let activePtr = null, lastStrumRb = -1, lastStrumT = 0;
+const findRainbowAt = (wx, wy) => {
+  for (let i = rainbows.length - 1; i >= 0; i--) {
+    const sp = arcSpec(i);
+    if (wy <= sp.cy + 10 && Math.abs(Math.hypot((wx - sp.cx) / sp.rx, (sp.cy - wy) / sp.ry) - 1) < 18 / sp.rx) return i;
+  }
+  return -1;
+};
+const strumRainbow = (idx, wx, wy) => {
+  const rb = rainbows[idx]; if (!rb) return;
+  rb.wobbleV += 85; rb.glintT = 0.01;
+  const col = rb.style.cols[Math.floor(Math.random() * rb.style.cols.length)];
+  spawnSparkles(wx, wy, 7, col, 'star'); spawnDrop(wx, wy + 6, col, true);
+  const a = ensureAudio(); if (a) tone(SCALE[idx % SCALE.length], a.currentTime, 0.45, 'sine', 0.13);
+};
+
+canvas.addEventListener('pointerdown', e => {
+  e.preventDefault(); ensureAudio();
+  const rect = canvas.getBoundingClientRect(), pt = screenToWorld(e.clientX - rect.left, e.clientY - rect.top);
+  activePtr = e.pointerId;
+  if (((pt.x - cloud.x) / (118 * cloud.scale)) ** 2 + ((pt.y - cloud.y) / (78 * cloud.scale)) ** 2 <= 1.25) { spawnRainbow(); return; }
+  if (rainbows.length >= 9 && Math.hypot(pt.x - house.x, pt.y - (house.y - 25)) < 95) {
+    house.bounceV = 7.5; playChirp(3); spawnSparkles(house.x, house.y - 35, 14, '#ffb3d9', 'heart');
+    housePuffs.push({ x: house.x + 36, y: house.y - 72, vy: -26, r: 10, life: 0, heart: true }); return;
+  }
+  for (let i = animals.length - 1; i >= 0; i--) {
+    const a = animals[i];
+    if (Math.hypot(pt.x - a.x, pt.y - (a.y - 22 * a.scale)) < 46 * a.scale / Math.sqrt(cam.zoom)) {
+      a.hopV = 175; a.happyT = 2; a.clapT = 1.6; playChirp(a.id); spawnSparkles(a.x, a.y - 34 * a.scale, 8, '#ff9ec7', 'heart'); return;
+    }
+  }
+  for (const p of puddles) {
+    if (((pt.x - p.x) / (p.rx * 1.4)) ** 2 + ((pt.y - p.y) / (p.ry * 2.4)) ** 2 <= 1.2) {
+      ripples.push({ x: pt.x, y: p.y, r: 4, maxR: p.rx * 0.95, col: '#ffffff', life: 0 });
+      spawnSparkles(pt.x, p.y - 4, 6, p.tint, 'dot'); playSplash(true); return;
+    }
+  }
+  if (pt.y > 224 && Math.abs(pt.x) < 260 + (pt.y - 224) * 1.4) {
+    const col = rainbows.length ? rainbows[Math.floor(Math.random() * rainbows.length)].style.cols[0] : '#8be0ff';
+    ripples.push({ x: pt.x, y: pt.y, r: 5, maxR: 42, col: '#ffffff', life: 0 });
+    addRiverStain(pt.x, pt.y, col); spawnSparkles(pt.x, pt.y - 5, 7, col, 'dot'); playSplash(false); return;
+  }
+  const hitRb = findRainbowAt(pt.x, pt.y);
+  if (hitRb >= 0) { strumRainbow(hitRb, pt.x, pt.y); return; }
+  spawnSparkles(pt.x, pt.y, 7, '#fff6b8', 'star'); cloud.lureT = 0; cloud.vx += 1.5; cloud.vy -= 1.5; playSplash(true);
+}, { passive: false });
+
+canvas.addEventListener('pointermove', e => {
+  if (activePtr !== e.pointerId) return;
+  const rect = canvas.getBoundingClientRect(), pt = screenToWorld(e.clientX - rect.left, e.clientY - rect.top);
+  const hitRb = findRainbowAt(pt.x, pt.y);
+  if (hitRb >= 0 && (hitRb !== lastStrumRb || time - lastStrumT > 0.18)) { lastStrumRb = hitRb; lastStrumT = time; strumRainbow(hitRb, pt.x, pt.y); return; }
+  if (pt.y > 232 && Math.abs(pt.x) < 280 + (pt.y - 232) * 1.4 && Math.random() < 0.25) ripples.push({ x: pt.x, y: pt.y, r: 4, maxR: 28, col: '#ffffff', life: 0 });
+}, { passive: false });
+const endPtr = e => { if (activePtr === e.pointerId) { activePtr = null; lastStrumRb = -1; } };
+canvas.addEventListener('pointerup', endPtr); canvas.addEventListener('pointercancel', endPtr);
+
+// --- Continuous Physics Simulation ---
+function update(dt) {
+  time += dt;
+  cam.zoom += (cam.tzoom - cam.zoom) * Math.min(1, dt * 2.8);
+  cam.y += (cam.ty - cam.y) * Math.min(1, dt * 2.8);
+
+  cloud.scale += (1 / Math.pow(cam.zoom, 0.72) - cloud.scale) * Math.min(1, dt * 4);
+  cloud.x += (-315 / Math.pow(cam.zoom, 0.86) - cloud.x) * Math.min(1, dt * 3.5);
+  cloud.y += (cam.y - 165 / Math.pow(cam.zoom, 0.88) + Math.sin(time * 1.45) * 9 - cloud.y) * Math.min(1, dt * 3.5);
+  cloud.vx += ((1 - cloud.sx) * 150 - cloud.vx * 9.5) * dt; cloud.vy += ((1 - cloud.sy) * 150 - cloud.vy * 9.5) * dt;
+  cloud.sx += cloud.vx * dt; cloud.sy += cloud.vy * dt;
+  cloud.vrot += (-cloud.rot * 90 - cloud.vrot * 8) * dt; cloud.rot += cloud.vrot * dt;
+  cloud.happyT = Math.max(0, cloud.happyT - dt); cloud.lureT += dt;
+  if ((cloud.blinkT -= dt) <= 0) { cloud.blink = 0.16; cloud.blinkT = 2.6 + Math.random() * 2.8; }
+  cloud.blink = Math.max(0, cloud.blink - dt);
+  if ((cloud.dripT -= dt) <= 0) {
+    cloud.dripT = firstTapped ? 1.1 + Math.random() * 1.4 : 0.75 + Math.random() * 0.9;
+    spawnDrop(cloud.x + (Math.random() - 0.5) * 110 * cloud.scale, cloud.y + 42 * cloud.scale, '#a6e4ff', false);
+  }
+
+  const wrapW = Math.max(1300, 900 / cam.zoom);
+  for (const bc of bgClouds) { bc.x += bc.v * dt; if (bc.x > wrapW) bc.x = -wrapW; }
+
+  for (const rb of rainbows) {
+    if (rb.progress < 1) rb.progress = Math.min(1, rb.progress + dt * 2.25);
+    rb.wobbleV += (-rb.wobble * 48 - rb.wobbleV * 4.8) * dt; rb.wobble += rb.wobbleV * dt;
+    if (rb.glintT > 0 && (rb.glintT += dt * 1.3) > 1.2) rb.glintT = 0;
+    if ((rb.dripT -= dt) <= 0 && rb.progress > 0.5) {
+      rb.dripT = (0.75 + Math.random() * 1.4) * (1 + rainbows.length * 0.07);
+      const pick = Math.random();
+      const tPos = pick < 0.55 ? 0.42 + Math.random() * 0.16 : pick < 0.78 ? 0.05 + Math.random() * 0.12 : 0.83 + Math.random() * 0.12;
+      const p = arcPoint(rb.idx, tPos, rb.wobble);
+      const d = spawnDrop(p.x, p.y + 8, rb.style.cols[Math.floor(Math.random() * rb.style.cols.length)], true);
+      if (d && pick < 0.55) d.vx = -p.x * 0.18 + (Math.random() - 0.5) * 28;
+    }
+  }
+  for (let i = beams.length - 1; i >= 0; i--) if ((beams[i].life += dt) > 0.5) beams.splice(i, 1);
+
+  for (let i = drops.length - 1; i >= 0; i--) {
+    const d = drops[i]; d.vy += 310 * dt; d.x += d.vx * dt; d.y += d.vy * dt;
+    let hit = false;
+    for (const p of puddles) {
+      if (Math.abs(d.x - p.x) < p.rx && Math.abs(d.y - p.y) < 12) {
+        ripples.push({ x: d.x, y: p.y, r: 2, maxR: p.rx * 0.75, col: d.col, life: 0 });
+        if (d.fromRb) { p.tint = d.col; p.tintA = Math.min(0.65, p.tintA + 0.16); }
+        hit = true; break;
+      }
+    }
+    if (!hit && d.y >= 232 + Math.random() * 55) {
+      if (Math.abs(d.x) < 250 + Math.max(0, d.y - 220) * 1.6) {
+        ripples.push({ x: d.x, y: d.y, r: 3, maxR: d.fromRb ? 34 : 22, col: d.col, life: 0 });
+        if (d.fromRb) addRiverStain(d.x, d.y, d.col);
+        spawnSparkles(d.x, d.y - 3, d.fromRb ? 3 : 1, d.col, 'dot');
+      } else spawnSparkles(d.x, Math.min(d.y, hillY(d.x)), 2, d.col, 'dot');
+      hit = true;
+    }
+    if (hit || d.y > 420) drops.splice(i, 1);
+  }
+
+  for (const st of riverStains) {
+    st.rx += (st.maxRx - st.rx) * Math.min(1, dt * 0.6); st.ry += (st.maxRy - st.ry) * Math.min(1, dt * 0.6);
+    st.x += (Math.sin(time * 0.6 + st.phase) * 4 + st.drift * 0.15) * dt;
+    const lim = 165 + Math.max(0, st.y - 225) * 1.15;
+    if (st.x > lim) st.x = -lim * 0.7; else if (st.x < -lim) st.x = lim * 0.7;
+  }
+  for (let i = ripples.length - 1; i >= 0; i--) { const r = ripples[i]; r.life += dt; r.r += (r.maxR - r.r) * Math.min(1, dt * 3.8); if (r.life > 1.05) ripples.splice(i, 1); }
+
+  house.bounceV += (-house.bounce * 110 - house.bounceV * 8) * dt; house.bounce += house.bounceV * dt;
+  if (familyCelebrated && house.doorOpen < 1) house.doorOpen = Math.min(1, house.doorOpen + dt * 1.6);
+  if ((house.puffT -= dt) <= 0) {
+    house.puffT = familyCelebrated ? 0.55 : 1.15;
+    housePuffs.push({ x: house.x + 36, y: house.y - 72, vy: -22 - Math.random() * 12, r: 7 + Math.random() * 5, life: 0, heart: familyCelebrated || Math.random() < 0.45 });
+  }
+  for (let i = housePuffs.length - 1; i >= 0; i--) { const pf = housePuffs[i]; pf.life += dt; pf.y += pf.vy * dt; pf.x += Math.sin(time * 2 + i) * 10 * dt; pf.r += dt * 5; if (pf.life > 2.4) housePuffs.splice(i, 1); }
+
+  for (const a of animals) {
+    if ((a.blinkT -= dt) <= 0) { a.blink = 0.14; a.blinkT = 2 + Math.random() * 3.2; }
+    a.blink = Math.max(0, a.blink - dt); a.happyT = Math.max(0, a.happyT - dt); a.clapT = Math.max(0, a.clapT - dt);
+    if (a.hop > 0 || a.hopV !== 0) { a.hop += a.hopV * dt; a.hopV -= 520 * dt; if (a.hop <= 0) { a.hop = 0; a.hopV = 0; } }
+    if ((a.idleHopT -= dt) <= 0) {
+      a.idleHopT = 2.2 + Math.random() * 3.8;
+      if (a.hop === 0) a.hopV = 85 + Math.random() * 45;
+      if (a.state === 'family' && Math.random() < 0.5) { a.clapT = 1.1; spawnSparkles(a.x, a.y - 28 * a.scale, 2, '#ffb3d9', 'heart'); }
+    }
+    if (a.state === 'wait') { a.y = hillY(a.x); a.dir = 1; }
+    else if (a.state === 'cross') {
+      const rb = rainbows[a.rbIdx];
+      if (rb) {
+        a.t += a.speed * dt * a.dir;
+        if (a.hop === 0 && Math.random() < dt * 2.5) { a.hopV = 72; rb.wobbleV += 18; }
+        if (a.t >= 0.97) { a.t = 0.97; a.state = 'right'; a.happyT = 2.5; a.clapT = 2; a.hopV = 155; spawnSparkles(a.x, a.y - 25, 9, '#ff9ec7', 'heart'); playChirp(a.id + 2); }
+        const p = arcPoint(rb.idx, a.t, rb.wobble); a.x = p.x; a.y = p.y - 10;
+      }
+    } else if (a.state === 'right') {
+      a.y = hillY(a.x);
+      if (rainbows.length >= a.rbIdx + 4 && Math.random() < dt * 0.35) { a.rbIdx = Math.min(rainbows.length - 1, Math.min(19, a.rbIdx + 4)); a.state = 'climb'; a.t = 0.95; a.dir = -1; }
+    } else if (a.state === 'climb') {
+      const rb = rainbows[a.rbIdx];
+      if (rb) {
+        const goalT = rb.idx >= 18 ? 0.56 : 0.5, diff = goalT - a.t;
+        if (Math.abs(diff) < 0.02) {
+          a.t = goalT; a.happyT = Math.max(a.happyT, 0.5);
+          if (rb.idx >= 18 && familyCelebrated) a.clapT = 1.4;
+          if (rainbows.length > rb.idx + 2 && rb.idx < 19 && Math.random() < dt * 0.4) a.rbIdx = Math.min(19, rainbows.length - 1);
+        } else { a.dir = diff > 0 ? 1 : -1; a.t += a.dir * a.speed * dt; }
+        const p = arcPoint(rb.idx, a.t, rb.wobble); a.x = p.x; a.y = p.y - 10;
+      }
+    } else if (a.state === 'family') { a.x = a.homeX + Math.sin(time * 1.4 + a.id) * 8; a.y = a.homeY + house.bounce * 3; }
+  }
+
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i]; p.life += dt; p.vy += (p.kind === 'heart' ? -30 : 120) * dt; p.vx *= Math.pow(0.96, dt * 60);
+    p.x += p.vx * dt; p.y += p.vy * dt; p.rot += dt * 2.2;
+    if (p.life >= p.maxLife) particles.splice(i, 1);
+  }
+}
+
+// --- Rendering ---
+function drawCloudShape(x, y, r, fill, shadow) {
+  ctx.save(); ctx.translate(x, y);
+  if (shadow) ell(0, r * 0.24, r * 1.38, r * 0.55, shadow);
+  ctx.fillStyle = fill; ctx.beginPath();
+  ctx.arc(-r * 0.78, r * 0.08, r * 0.58, 0, Math.PI * 2); ctx.arc(-r * 0.32, -r * 0.25, r * 0.68, 0, Math.PI * 2);
+  ctx.arc(r * 0.35, -r * 0.2, r * 0.62, 0, Math.PI * 2); ctx.arc(r * 0.82, r * 0.1, r * 0.54, 0, Math.PI * 2);
+  ctx.ellipse(0, r * 0.2, r * 1.15, r * 0.45, 0, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+}
+function drawHeart(x, y, sz, col, a) {
+  ctx.save(); ctx.globalAlpha = a; ctx.translate(x, y); ctx.fillStyle = col;
+  ctx.beginPath(); ctx.moveTo(0, sz * 0.35);
+  ctx.bezierCurveTo(-sz, -sz * 0.35, -sz * 0.6, -sz * 1.05, 0, -sz * 0.45);
+  ctx.bezierCurveTo(sz * 0.6, -sz * 1.05, sz, -sz * 0.35, 0, sz * 0.35); ctx.fill(); ctx.restore();
+}
+function drawStar(x, y, r, rot, col, a) {
+  ctx.save(); ctx.globalAlpha = a; ctx.translate(x, y); ctx.rotate(rot); ctx.fillStyle = col; ctx.beginPath();
+  for (let i = 0; i < 8; i++) { const rad = i % 2 === 0 ? r : r * 0.38, ang = i * Math.PI * 0.25; i ? ctx.lineTo(Math.cos(ang) * rad, Math.sin(ang) * rad) : ctx.moveTo(Math.cos(ang) * rad, Math.sin(ang) * rad); }
+  ctx.closePath(); ctx.fill(); ctx.restore();
+}
+
+function drawRainbow(rb) {
+  const sp = arcSpec(rb.idx), st = rb.style, endA = Math.PI * (1 - rb.progress);
+  const sway = Math.sin(time * 1.2 + rb.phase) * 2.4 + rb.wobble, rx = sp.rx + sway * 0.3, ry = sp.ry + sway;
+  const strokeArc = (rOff, col, lw, a) => { ctx.globalAlpha = a; ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.beginPath(); ctx.ellipse(sp.cx, sp.cy, rx + rOff, ry + rOff, 0, Math.PI, endA, false); ctx.stroke(); };
+  ctx.save(); ctx.lineCap = 'round';
+  strokeArc(0, st.cols[0], st.thick + 14, 0.16);
+  if (st.mode === 'double') {
+    for (const off of [-9, 8]) st.cols.forEach((c, b) => strokeArc(off + (b - (st.cols.length - 1) * 0.5) * 2.1, c, 2.9, 0.62));
+  } else {
+    const bw = st.thick / st.cols.length;
+    st.cols.forEach((c, b) => strokeArc((b - (st.cols.length - 1) * 0.5) * bw, c, bw + 1.2, 0.58));
+  }
+  strokeArc(st.thick * 0.22, '#ffffff', 4.5, 0.28 + (rb.glintT > 0 ? Math.sin(Math.min(1, rb.glintT) * Math.PI) * 0.35 : 0));
+  for (const sk of rb.sparks) {
+    if (sk.t > rb.progress) continue;
+    const ang = Math.PI * (1 - sk.t), rr = sk.off * st.thick * 0.65, px = sp.cx + Math.cos(ang) * (rx + rr), py = sp.cy - Math.sin(ang) * (ry + rr), tw = 0.45 + 0.55 * Math.sin(time * 3.4 + sk.p);
+    if (st.mode === 'sparkle') drawStar(px, py, (4.5 + sk.s * 3.2) * tw, time + sk.p, '#ffffff', 0.85 * tw);
+    else if (st.mode === 'dew') { ctx.globalAlpha = 0.72 * tw; circ(px, py, 3.2 * sk.s, '#ffffff'); }
+    else if (st.mode === 'dots') { ctx.globalAlpha = 0.48 + 0.22 * tw; circ(px, py, 4.2 * sk.s, '#ffffff'); }
+    else if (tw > 0.72) drawStar(px, py, 3.8 * tw, sk.p, '#ffffff', 0.65);
+  }
+  ctx.restore();
+}
+
+function drawCloudHouse() {
+  const x = house.x, y = house.y + house.bounce * 3;
+  ctx.save(); ctx.translate(x, y);
+  const hr = familyCelebrated ? 145 : 105, g = ctx.createRadialGradient(0, -25, 10, 0, -25, hr);
+  g.addColorStop(0, familyCelebrated ? 'rgba(255,244,175,0.68)' : 'rgba(255,250,220,0.34)'); g.addColorStop(1, 'rgba(255,250,220,0)');
+  circ(0, -25, hr, g);
+  drawCloudShape(0, 18, 66, '#fffdf8', 'rgba(180,210,245,0.35)');
+  rrect(24, -76, 18, 32, 4); ctx.fillStyle = '#f2a699'; ctx.fill();
+  rrect(-48, -48, 96, 56, 14); ctx.fillStyle = '#fff5e4'; ctx.fill(); ctx.strokeStyle = '#e8c4a2'; ctx.lineWidth = 2.5; ctx.stroke();
+  ctx.fillStyle = '#ff8da1'; ctx.beginPath(); ctx.moveTo(-60, -42); ctx.quadraticCurveTo(0, -96, 60, -42); ctx.quadraticCurveTo(0, -34, -60, -42); ctx.fill();
+  for (let i = -3; i <= 3; i++) circ(i * 15, -41, 7.5, '#ffd1dc');
+  drawStar(0, -76, 8 + Math.sin(time * 3) * 1.2, time * 0.6, '#ffe46b', 0.95);
+  for (const wx of [-28, 28]) { circ(wx, -20, 10.5, '#ffe994', '#d99e73', 2); ctx.beginPath(); ctx.moveTo(wx - 10, -20); ctx.lineTo(wx + 10, -20); ctx.moveTo(wx, -30); ctx.lineTo(wx, -10); ctx.stroke(); }
+  ctx.fillStyle = '#fff2a6'; ctx.beginPath(); ctx.arc(0, -12, 12, Math.PI, 0, false); ctx.lineTo(12, 8); ctx.lineTo(-12, 8); ctx.closePath(); ctx.fill();
+  const dw = Math.max(3.5, 24 * (1 - house.doorOpen * 0.78));
+  rrect(-12, -23, dw, 31, Math.min(10, dw * 0.45)); ctx.fillStyle = '#c9885b'; ctx.fill(); circ(-12 + dw - 3.5, -8, 2.1, '#ffe47a');
+  drawCloudShape(-46, 28, 28, '#ffffff'); drawCloudShape(50, 28, 26, '#ffffff');
+  ['#ff9ec7', '#ffe875', '#8be89e', '#9be7ff'].forEach((c, i) => circ(-58 + i * 39, 14, 4.2, c));
+  ctx.restore();
+  for (const pf of housePuffs) {
+    const a = Math.max(0, 1 - pf.life / 2.4) * 0.75;
+    if (pf.heart) drawHeart(pf.x, pf.y, pf.r * 0.72, '#ffb8d4', a); else { ctx.save(); ctx.globalAlpha = a; circ(pf.x, pf.y, pf.r, '#ffffff'); ctx.restore(); }
+  }
+}
+
+function drawAnimal(a) {
+  const br = Math.sin(time * 3.1 + a.breathP) * 0.045, happy = a.happyT > 0 || a.clapT > 0, s = a.scale;
+  ctx.save(); ctx.translate(a.x, a.y - a.hop); ctx.scale(a.dir * s * (1 - br * 0.5), s * (1 + br));
+  ell(0, a.hop * 0.35 + 2, 17, 5, 'rgba(60,100,90,0.16)');
+  ctx.save(); ctx.translate(-14, -10); ctx.rotate(Math.sin(time * (happy ? 13 : 4.2) + a.id) * 0.35);
+  if (a.kind === 'cat' || a.kind === 'fox') ell(-7, -5, 11, 5, a.kind === 'fox' ? '#fff6ee' : a.body, null, 0, -0.5); else circ(-2, -1, 6, a.body);
+  ctx.restore();
+  ell(0, -12, 16, 14, a.body); ell(0, -21, 11, 4, a.accent);
+  const armW = a.clapT > 0 ? Math.sin(time * 18) * 0.7 : Math.sin(time * 3 + a.id) * 0.12;
+  for (const side of [-1, 1]) { ctx.save(); ctx.translate(side * 12, -14); ctx.rotate(side * (happy ? -0.9 + armW : 0.25 + armW)); ell(0, 4, 4.2, 6.8, a.body); ctx.restore(); }
+  ctx.save(); ctx.translate(2, -30);
+  const ew = Math.sin(time * 4 + a.id * 2) * 0.12;
+  if (a.kind === 'bunny') { for (const side of [-1, 1]) { ctx.save(); ctx.translate(side * 6, -12); ctx.rotate(side * 0.18 + ew * side); ell(0, -9, 4.8, 12, a.body); ell(0, -9, 2.5, 8, a.ear); ctx.restore(); } }
+  else if (a.kind === 'bear' || a.kind === 'lamb') { for (const side of [-1, 1]) { circ(side * 11, -10, 6.2, a.body); circ(side * 11, -10, 3.3, a.ear); } }
+  else if (a.kind === 'cat' || a.kind === 'fox') {
+    for (const side of [-1, 1]) {
+      ctx.save(); ctx.translate(side * 9, -9); ctx.rotate(ew * side);
+      ctx.fillStyle = a.body; ctx.beginPath(); ctx.moveTo(-5, 3); ctx.lineTo(0, -10); ctx.lineTo(5, 3); ctx.fill();
+      ctx.fillStyle = a.ear; ctx.beginPath(); ctx.moveTo(-2.5, 1); ctx.lineTo(0, -6); ctx.lineTo(2.5, 1); ctx.fill(); ctx.restore();
+    }
+  } else circ(-2, -14, 4, a.body);
+  circ(0, 0, 14, a.body);
+  ell(-6.5, 3.5, 3.3, 2.1, 'rgba(255,140,170,0.45)'); ell(8.5, 3.5, 3.3, 2.1, 'rgba(255,140,170,0.45)');
+  ctx.strokeStyle = '#4a3531'; ctx.lineWidth = 2; ctx.lineCap = 'round';
+  for (const ex of [-4, 6]) {
+    if (happy || a.blink > 0) { ctx.beginPath(); ctx.arc(ex, -1, 2.7, Math.PI * 1.1, Math.PI * 1.9); ctx.stroke(); }
+    else { circ(ex, -1.5, 2.2, '#4a3531'); circ(ex + 0.7, -2.3, 0.8, '#ffffff'); }
+  }
+  if (a.kind === 'duck') ell(2, 3.2, 4.6, 2.8, '#ff9933');
+  else { circ(1.2, 2.2, 1.8, '#ff8aa5'); ctx.beginPath(); ctx.arc(1.2, 4.2, happy ? 3.2 : 2.2, 0.15, Math.PI - 0.15); ctx.stroke(); }
+  ctx.restore(); ctx.restore();
+}
+
+function drawBigCloud() {
+  ctx.save(); ctx.translate(cloud.x, cloud.y); ctx.rotate(cloud.rot); ctx.scale(cloud.sx * cloud.scale, cloud.sy * cloud.scale);
+  if (!firstTapped) { const lp = (cloud.lureT % 2.4) / 2.4; ctx.save(); ctx.globalAlpha = (1 - lp) * 0.55; ell(0, 4, 108 + lp * 48, 66 + lp * 34, null, '#fff9c4', 5); ctx.restore(); }
+  const hg = ctx.createRadialGradient(0, -10, 20, 0, 0, 128); hg.addColorStop(0, 'rgba(255,250,210,0.58)'); hg.addColorStop(1, 'rgba(255,250,210,0)'); circ(0, 0, 128, hg);
+  for (let i = -2; i <= 2; i++) {
+    const dx = i * 28, dy = 48 + Math.sin(time * 2.8 + i * 1.3) * 5;
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(135,220,255,0.85)' : 'rgba(255,245,175,0.85)';
+    ctx.beginPath(); ctx.moveTo(dx, dy - 7); ctx.quadraticCurveTo(dx + 5.5, dy + 2, dx, dy + 6); ctx.quadraticCurveTo(dx - 5.5, dy + 2, dx, dy - 7); ctx.fill();
+  }
+  drawCloudShape(0, 4, 68, '#ffffff', 'rgba(140,192,235,0.34)');
+  circ(-22, -16, 36, 'rgba(255,255,255,0.92)'); circ(24, -12, 32, 'rgba(255,255,255,0.92)');
+  ell(-28, 12, 10, 6, 'rgba(255,155,185,0.45)'); ell(28, 12, 10, 6, 'rgba(255,155,185,0.45)');
+  ctx.strokeStyle = '#53687e'; ctx.lineWidth = 3.2; ctx.lineCap = 'round';
+  const sm = cloud.happyT > 0 || cloud.blink > 0;
+  for (const ex of [-18, 18]) {
+    if (sm) { ctx.beginPath(); ctx.arc(ex, 2, 6.5, Math.PI * 1.1, Math.PI * 1.9); ctx.stroke(); }
+    else { circ(ex, 1, 4.8, '#53687e'); circ(ex + 1.6, -1, 1.8, '#ffffff'); }
+  }
+  ctx.beginPath(); ctx.arc(0, 9, cloud.happyT > 0 ? 9.5 : 6.8, 0.15, Math.PI - 0.15); ctx.stroke();
+  for (let i = 0; i < 3; i++) { const ang = time * 0.9 + i * 2.1; drawStar(Math.cos(ang) * 102, Math.sin(ang) * 56 - 6, 5.5 + Math.sin(time * 4 + i) * 2, time + i, '#fff7a8', 0.85); }
+  ctx.restore();
+}
+
+function render() {
+  const sky = ctx.createLinearGradient(0, 0, 0, H);
+  sky.addColorStop(0, rainbows.length > 10 ? '#7ec6ff' : '#7ac2f8'); sky.addColorStop(0.55, '#bfe9ff'); sky.addColorStop(1, '#fff6dc');
+  ctx.fillStyle = sky; ctx.fillRect(0, 0, W, H);
+
+  const sunX = W * 0.82, sunY = H * 0.14;
+  for (let i = 0; i < 5; i++) {
+    ctx.save(); ctx.translate(sunX, sunY); ctx.rotate(0.55 + i * 0.34 + Math.sin(time * 0.35 + i) * 0.04);
+    const rg = ctx.createLinearGradient(0, 0, 0, H * 1.15); rg.addColorStop(0, 'rgba(255,252,215,0.22)'); rg.addColorStop(1, 'rgba(255,252,215,0)');
+    ctx.fillStyle = rg; ctx.beginPath(); ctx.moveTo(-26, 0); ctx.lineTo(26, 0); ctx.lineTo(95, H * 1.15); ctx.lineTo(-95, H * 1.15); ctx.fill(); ctx.restore();
+  }
+  const sg = ctx.createRadialGradient(sunX, sunY, 10, sunX, sunY, 90);
+  sg.addColorStop(0, 'rgba(255,252,210,0.92)'); sg.addColorStop(0.45, 'rgba(255,244,175,0.4)'); sg.addColorStop(1, 'rgba(255,244,175,0)');
+  circ(sunX, sunY, 90, sg);
+
+  ctx.save();
+  const sc = baseScale * cam.zoom;
+  ctx.translate(W * 0.5, H * 0.5); ctx.scale(sc, sc); ctx.translate(0, -cam.y);
+  const halfW = (W * 0.6) / sc, bottomW = cam.y + (H * 0.65) / sc;
+
+  for (const bc of bgClouds) drawCloudShape(bc.x, bc.y, 44 * bc.s, 'rgba(255,255,255,0.72)');
+  for (let i = 20; i < rainbows.length; i++) drawRainbow(rainbows[i]);
+
+  ctx.fillStyle = '#a8dfa8'; ctx.beginPath(); ctx.moveTo(-halfW - 200, bottomW);
+  for (let x = -halfW - 200; x <= halfW + 200; x += 60) ctx.lineTo(x, 188 - Math.sin(x * 0.0028 + 0.8) * 28 - Math.abs(x) * 0.035);
+  ctx.lineTo(halfW + 200, bottomW); ctx.closePath(); ctx.fill();
+
+  const rivG = ctx.createLinearGradient(0, 210, 0, 380); rivG.addColorStop(0, '#78c9f5'); rivG.addColorStop(1, '#5fb5eb');
+  ctx.fillStyle = rivG; ctx.fillRect(-halfW - 200, 215, (halfW + 200) * 2, bottomW - 210);
+  ctx.save();
+  for (const st of riverStains) {
+    const gr = ctx.createRadialGradient(st.x, st.y, 2, st.x, st.y, st.rx); gr.addColorStop(0, st.col); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.globalAlpha = st.alpha; ell(st.x, st.y, st.rx, st.ry, gr);
+  }
+  ctx.globalAlpha = 1; ctx.strokeStyle = 'rgba(255,255,255,0.42)'; ctx.lineWidth = 2.4; ctx.lineCap = 'round';
+  for (let i = 0; i < 14; i++) {
+    const ry = 232 + i * 11, rx = ((time * (18 + (i % 3) * 9) + i * 97) % 380) - 190;
+    ctx.beginPath(); ctx.moveTo(rx - 22, ry); ctx.quadraticCurveTo(rx, ry + Math.sin(time * 2 + i) * 2.5, rx + 22, ry); ctx.stroke();
+  }
+  ctx.restore();
+
+  for (const side of [-1, 1]) {
+    const hg = ctx.createLinearGradient(0, 170, 0, 350); hg.addColorStop(0, '#8fe085'); hg.addColorStop(1, '#5ec26e');
+    ctx.fillStyle = hg; ctx.beginPath();
+    const edge = side * (halfW + 300); ctx.moveTo(edge, bottomW); ctx.lineTo(edge, hillY(edge));
+    for (let s = 0; s <= 28; s++) { const x = edge + (side * 125 - edge) * (s / 28); ctx.lineTo(x, hillY(x)); }
+    ctx.quadraticCurveTo(side * 155, 270, side * 245, bottomW); ctx.closePath(); ctx.fill();
+  }
+
+  for (const p of puddles) {
+    ctx.save(); ell(p.x, p.y, p.rx, p.ry, '#9be0ff');
+    if (p.tintA > 0.01 || rainbows.length > 0) { ctx.globalAlpha = Math.max(p.tintA, Math.min(0.42, rainbows.length * 0.04)); ell(p.x, p.y, p.rx * 0.86, p.ry * 0.78, p.tint); }
+    ctx.globalAlpha = 0.55 + Math.sin(time * 3.2 + p.x) * 0.25; ell(p.x - p.rx * 0.25, p.y - p.ry * 0.22, p.rx * 0.34, p.ry * 0.22, '#ffffff', null, 0, -0.08); ctx.restore();
+  }
+
+  ctx.lineCap = 'round';
+  for (const f of flora) {
+    const sw = Math.sin(time * 2.1 + f.p + f.x * 0.01) * 4;
+    ctx.strokeStyle = '#4fb360'; ctx.lineWidth = 2.2;
+    ctx.beginPath(); ctx.moveTo(f.x, f.y); ctx.quadraticCurveTo(f.x + sw * 0.5, f.y - f.h * 0.5, f.x + sw, f.y - f.h); ctx.stroke();
+    if (f.flower) circ(f.x + sw, f.y - f.h - 2, 3.6, f.col);
+  }
+
+  for (let i = 0; i < Math.min(20, rainbows.length); i++) drawRainbow(rainbows[i]);
+  drawCloudHouse();
+
+  for (const r of ripples) { ctx.save(); ctx.globalAlpha = Math.max(0, 1 - r.life / 1.05) * 0.75; ell(r.x, r.y, r.r, r.r * 0.32, null, r.col, 2.2); ctx.restore(); }
+  for (const a of animals) drawAnimal(a);
+
+  for (const d of drops) {
+    ctx.save(); ctx.fillStyle = d.col; ctx.globalAlpha = 0.88;
+    ctx.beginPath(); ctx.moveTo(d.x, d.y - d.r * 1.6); ctx.quadraticCurveTo(d.x + d.r, d.y + d.r * 0.3, d.x, d.y + d.r); ctx.quadraticCurveTo(d.x - d.r, d.y + d.r * 0.3, d.x, d.y - d.r * 1.6); ctx.fill();
+    ctx.globalAlpha = 0.65; circ(d.x - d.r * 0.25, d.y, d.r * 0.32, '#ffffff'); ctx.restore();
+  }
+  for (const b of beams) {
+    ctx.save(); ctx.globalAlpha = Math.max(0, 1 - b.life / 0.5) * 0.55; ctx.strokeStyle = b.col; ctx.lineWidth = 10 * (1 - b.life); ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(b.x0, b.y0); ctx.quadraticCurveTo((b.x0 + b.x1) * 0.5 - 30, (b.y0 + b.y1) * 0.5 - 40, b.x1, b.y1); ctx.stroke(); ctx.restore();
+  }
+  drawBigCloud();
+
+  for (const m of motes) circ(m.x + Math.sin(time * 0.5 * m.s + m.p) * 35, m.y + Math.cos(time * 0.4 * m.s + m.p) * 22, m.r, 'rgba(255,253,225,0.45)');
+  for (const p of particles) {
+    const a = Math.max(0, 1 - p.life / p.maxLife);
+    if (p.kind === 'heart') drawHeart(p.x, p.y, p.r, p.col, a);
+    else if (p.kind === 'star') drawStar(p.x, p.y, p.r, p.rot, p.col, a);
+    else { ctx.save(); ctx.globalAlpha = a; circ(p.x, p.y, p.r * 0.65, p.col); ctx.restore(); }
+  }
+  ctx.restore();
+}
+
+let lastT = performance.now();
+const loop = now => {
+  const dt = Math.min(0.05, (now - lastT) / 1000); lastT = now;
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  update(dt); render(); requestAnimationFrame(loop);
+};
+requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
