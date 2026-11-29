@@ -9,7 +9,7 @@ precision highp float;
 uniform vec2 uRes;
 uniform vec3 uView;
 uniform float uTime, uSkyOff, uRainbow, uSun, uRain, uWarm, uViv, uFlash;
-uniform sampler2D tLand, tSky, tRefl, tPaper, tWave, tWater, tPaint, tDyn;
+uniform sampler2D tLand, tSky, tRefl, tPaper, tWave, tWater, tPaint, tDyn, tTint;
 const vec2 WS = vec2(1440.0, 1080.0);
 const float HOR = 286.0, GY0 = 318.0, GY1 = 1066.0, GPI = 0.7407407;
 
@@ -66,6 +66,7 @@ void main(){
     float wet = wt.g * (1.0 - wa) * wt.a;
     float halo = smoothstep(0.02, 0.115, d) * (1.0 - wa) * wt.a;
     col = mix(col, col * vec3(0.66, 0.67, 0.7), halo * 0.55);
+    vec4 tn = texture2D(tTint, uv);
     col = mix(col, col * vec3(0.74, 0.76, 0.8), wet * 0.42);
     if (wa > 0.0) {
       vec4 wv = texture2D(tWave, g);
@@ -94,10 +95,21 @@ void main(){
       wc = mix(wc, wc * vec3(0.60, 0.65, 0.73), lo * 0.5);
       wc = mix(wc, vec3(1.0), clamp(wv.b * 1.3, 0.0, 0.85));
       wc = mix(wc, vec3(0.50, 0.44, 0.34) * (0.85 + 0.3 * n2), wt.b * 0.78);
+      // pigment you have played into this puddle, spreading like watercolour in water
+      if (tn.a > 0.003) {
+        float ta = tn.a * (0.8 + 0.4 * n2);
+        wc = mix(wc, wc * mix(vec3(1.0), tn.rgb * 1.3, 0.75), clamp(ta * 0.8, 0.0, 0.58));
+        wc = mix(wc, tn.rgb, clamp(ta * 0.2, 0.0, 0.2));
+        float e2 = 1.0 / 120.0;
+        float tg = abs(texture2D(tTint, uv + vec2(e2, 0.0)).a - texture2D(tTint, uv - vec2(e2, 0.0)).a) + abs(texture2D(tTint, uv + vec2(0.0, e2 * 1.33)).a - texture2D(tTint, uv - vec2(0.0, e2 * 1.33)).a);
+        wc = mix(wc, wc * tn.rgb * 0.9, clamp(tg * 2.2, 0.0, 0.35));
+      }
       float edge = smoothstep(0.122, 0.13, d) * (1.0 - smoothstep(0.135, 0.2, d));
       wc *= 1.0 - edge * 0.38;
       col = mix(col, wc, wa);
     }
+    // dried pigment left on the asphalt where water used to be (tide-line stain)
+    if (tn.a > 0.003) col = mix(col, col * mix(vec3(1.0), tn.rgb * 1.25, 0.75), clamp(tn.a * 0.55, 0.0, 0.42) * (1.0 - wa) * wt.a);
   }
 
   // vividness (pigment that spreads as you play)
@@ -148,7 +160,7 @@ void main(){
     this.u = {};
     for (const n of ['uRes', 'uView', 'uTime', 'uSkyOff', 'uRainbow', 'uSun', 'uRain', 'uWarm', 'uViv', 'uFlash']) this.u[n] = gl.getUniformLocation(pr, n);
     this.tex = {};
-    this.units = ['tLand', 'tSky', 'tRefl', 'tPaper', 'tWave', 'tWater', 'tPaint', 'tDyn'];
+    this.units = ['tLand', 'tSky', 'tRefl', 'tPaper', 'tWave', 'tWater', 'tPaint', 'tDyn', 'tTint'];
     this.units.forEach((n, i) => gl.uniform1i(gl.getUniformLocation(pr, n), i));
   }
   Renderer.prototype.texCanvas = function (name, cv, repeat) {
