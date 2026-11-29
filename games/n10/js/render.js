@@ -144,6 +144,7 @@ uniform vec4 uV0, uV1, uV2;
 uniform vec4 uD0, uD1, uD2;
 uniform vec4 uTint;
 uniform float uStage;
+uniform float uBand;
 uniform vec3 uPop;
 uniform vec4 uWater;
 uniform vec4 uGlow;
@@ -241,6 +242,11 @@ void main(){
   col += vec3(1.0,0.97,0.9)*spec2; alpha += spec2*0.2;
   float glint = smoothstep(0.84, 0.99, rho) * exp(-sq(wrapA(ang - 3.25)*2.2));
   col += vec3(1.0,0.80,0.55)*glint*0.55;
+  if (uBand > 0.0) {
+    float bandM = smoothstep(0.865, 0.89, rho) * (1.0 - smoothstep(0.915, 0.94, rho));
+    vec3 rbc = 0.5 + 0.5*cos(6.2831*(vec3(0.0,0.33,0.67) + ang/6.2831 + t*0.035));
+    col += rbc * bandM * 0.34 * uBand; alpha += bandM * 0.04 * uBand;
+  }
   float rim = smoothstep(0.95, 0.995, rho);
   col += (vec3(0.85,0.85,0.9) + film*0.35)*rim*0.30; alpha += rim*0.22;
   if (uWater.z > 0.0) {
@@ -253,7 +259,7 @@ void main(){
     col += vec3(1.0)*men*0.30; alpha += men*0.15;
   }
   col += film * min(dye, 1.2) * 0.16 * uAlpha;
-  col += uTint.rgb * uTint.a * (0.025 + 0.12*F) * (0.5 + 0.5*m);
+  col += uTint.rgb * uTint.a * (0.025 + 0.05*F) * (0.5 + 0.5*m);
   if (uGlow.a > 0.0) col += uGlow.rgb * uGlow.a * (1.0 - r2*0.85) * 0.9;
   if (uPop.z > 0.0) {
     float hd = length(q - uPop.xy);
@@ -752,6 +758,17 @@ void main(){
       c.lineWidth = 6; c.strokeStyle = 'rgba(255,255,255,0.22)';
       c.beginPath(); c.arc(0, 0, 57, 0, Math.PI * 2); c.stroke();
     });
+    add('crown', () => {
+      const g = c.createLinearGradient(0, -40, 0, 30);
+      g.addColorStop(0, '#fff3c0'); g.addColorStop(0.5, '#f2c25a'); g.addColorStop(1, '#c98a2e');
+      c.fillStyle = g; c.strokeStyle = 'rgba(140,90,30,0.7)'; c.lineWidth = 3; c.lineJoin = 'round';
+      c.beginPath(); c.moveTo(-50, 26); c.lineTo(-54, -14); c.lineTo(-30, 6); c.lineTo(-16, -34); c.lineTo(0, 0); c.lineTo(16, -34); c.lineTo(30, 6); c.lineTo(54, -14); c.lineTo(50, 26); c.closePath();
+      c.fill(); c.stroke();
+      c.fillStyle = '#c98a2e'; c.fillRect(-50, 18, 100, 10);
+      const gem = (x, y, r, col) => { c.fillStyle = col; c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill(); c.fillStyle = 'rgba(255,255,255,0.8)'; c.beginPath(); c.arc(x - r * 0.35, y - r * 0.35, r * 0.35, 0, Math.PI * 2); c.fill(); };
+      gem(0, 10, 9, '#ff7fa8'); gem(-30, 14, 6, '#7fc4ff'); gem(30, 14, 6, '#9fe08a');
+      gem(-16, -34, 5, '#ffe27a'); gem(16, -34, 5, '#ffe27a'); gem(-54, -14, 4, '#c9a7f2'); gem(54, -14, 4, '#c9a7f2');
+    });
     R.atlasCanvas = cv;
     R.atlasTex = G.texFromSource(cv, { mip: true });
   };
@@ -950,6 +967,7 @@ void main(){
     const tn = b.tint || ZERO4;
     gl.uniform4f(P.u('uTint'), tn[0], tn[1], tn[2], tn[3]);
     gl.uniform1f(P.u('uStage'), b.stage || 0);
+    gl.uniform1f(P.u('uBand'), b.band || 0);
     const dy = b.dye;
     gl.uniform4fv(P.u('uD0'), dy ? dy[0] : ZERO4);
     gl.uniform4fv(P.u('uD1'), dy ? dy[1] : ZERO4);
