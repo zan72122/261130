@@ -68,13 +68,13 @@
     const t = ctx.currentTime + (o.delay || 0), f = mtof(midi), tb = o.timbre || 'clear';
     vel = N8.clamp(vel === undefined ? 0.7 : vel, 0.05, 1);
     const low = N8.clamp((60 - midi) / 20, 0, 1);
-    const dur = (tb === 'deep' ? 2.6 : tb === 'mud' ? 0.55 : tb === 'wood' ? 0.5 : 1.0 + low * 1.1) * (o.long || 1);
+    const dur = (tb === 'deep' ? 2.6 : tb === 'mud' ? 0.55 : tb === 'wood' ? 0.6 : tb === 'pluck' ? 1.1 : tb === 'harp' ? 2.0 : tb === 'flute' ? 1.4 : tb === 'chime' ? 2.4 : 1.0 + low * 1.1) * (o.long || 1);
     voice(dur);
     const out = ctx.createGain();
     let dest = panNode(o.pan);
     if (tb === 'mud') { const f2 = ctx.createBiquadFilter(); f2.type = 'lowpass'; f2.frequency.value = 650; f2.connect(dest); dest = f2; }
     out.connect(dest);
-    env(out, t, 0.2 * vel * (1 + low * 0.5), tb === 'deep' ? 0.02 : 0.006, dur);
+    env(out, t, 0.2 * vel * (1 + low * 0.5) * (tb === 'chime' ? 0.7 : 1), tb === 'deep' ? 0.02 : tb === 'flute' ? 0.06 : 0.006, dur);
     // droplet chirp (rising) for the attack
     const ch = ctx.createGain(); ch.connect(out); env(ch, t, 0.9, 0.003, 0.09);
     const oc = osc('sine', f * 0.55, t, 0.1, ch); oc.frequency.exponentialRampToValueAtTime(f * 1.02, t + 0.06);
@@ -96,6 +96,26 @@
       const ob = osc('sine', f * 3, t, 0.25, bl); ob.frequency.exponentialRampToValueAtTime(f * 1.2, t + 0.2);
     }
     if (tb === 'wood') { const w = ctx.createGain(); w.connect(out); env(w, t, 0.5, 0.002, 0.12); osc('triangle', f * 1.5, t, 0.12, w); }
+    if (tb === 'pluck') { // kalimba: bright inharmonic tine
+      const k1 = ctx.createGain(); k1.connect(out); env(k1, t, 0.45, 0.002, 0.25); osc('sine', f * 5.4, t, 0.25, k1);
+      const k2 = ctx.createGain(); k2.connect(out); env(k2, t, 0.3, 0.003, 0.6); osc('triangle', f, t, 0.6, k2);
+    }
+    if (tb === 'harp') { // harp: soft triangle string with a gentle octave
+      const h1 = ctx.createGain(); h1.connect(out); env(h1, t, 0.5, 0.004, dur); osc('triangle', f, t, dur, h1);
+      const h2 = ctx.createGain(); h2.connect(out); env(h2, t + 0.01, 0.14, 0.01, dur * 0.6); osc('sine', f * 2, t, dur * 0.6, h2);
+    }
+    if (tb === 'flute') { // breathy sine with vibrato
+      const v = ctx.createOscillator(), vg = ctx.createGain(); v.frequency.value = 5.2; vg.gain.value = f * 0.012; v.connect(vg); v.start(t); v.stop(t + dur + 0.05);
+      const fl = ctx.createGain(); fl.connect(out); env(fl, t, 0.6, 0.08, dur); const of = osc('sine', f, t, dur, fl); vg.connect(of.frequency);
+      const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = f * 2; bp.Q.value = 3; const br = ctx.createGain(); bp.connect(br); br.connect(out); env(br, t, 0.25, 0.05, dur * 0.5); noise(t, dur * 0.5, bp);
+    }
+    if (tb === 'chime') { // little bell: inharmonic partials
+      const c1 = ctx.createGain(); c1.connect(out); env(c1, t, 0.35, 0.003, dur); osc('sine', f * 2.76, t, dur, c1);
+      const c2 = ctx.createGain(); c2.connect(out); env(c2, t, 0.18, 0.003, dur * 0.5); osc('sine', f * 5.4, t, dur * 0.5, c2);
+    }
+    if (o.harm) { // a soft third/fifth above when the puddle has "grown up"
+      const hg = ctx.createGain(); hg.connect(out); env(hg, t + 0.03, 0.35, 0.02, dur * 0.8); osc('sine', mtof(midi + o.harm), t + 0.03, dur * 0.8, hg);
+    }
     if (tb === 'mud') { const m = ctx.createGain(); m.connect(out); env(m, t, 0.7, 0.004, 0.22); const om = osc('sine', f * 1.6, t, 0.22, m); om.frequency.exponentialRampToValueAtTime(f * 0.7, t + 0.2); }
   };
   A.bubble = function (vel, f0) {
