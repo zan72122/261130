@@ -1,0 +1,683 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title></title>
+<style>
+html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#7fd8ff;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+canvas{display:block;width:100%;height:100%;touch-action:none}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+(() => {
+  'use strict';
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d', { alpha: false });
+  const TAU = Math.PI * 2;
+  let W = 1024, H = 768, DPR = 1, surfaceBaseY = 175, seabedY = 670;
+  let time = 0, idleTime = 0, hasTapped = false, lastT = 0, camScale = 1;
+
+  const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const smoothstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+  const rand = (a, b) => a + Math.random() * (b - a);
+
+  // --- Gentle WebAudio: water plop + rising pentatonic bells + chord layers ---
+  let ac = null, master = null, noiseBuf = null, lastDragSnd = 0, lastPopSnd = 0;
+  const SCALE = [261.63,293.66,329.63,392.00,440.00,523.25,587.33,659.25,783.99,880.00,1046.50,1174.66,1318.51,1567.98,1760.00];
+
+  function initAudio() {
+    if (!ac) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      ac = new AC();
+      const comp = ac.createDynamicsCompressor(); comp.threshold.value = -16; comp.ratio.value = 4;
+      master = ac.createGain(); master.gain.value = 0.42; master.connect(comp); comp.connect(ac.destination);
+      noiseBuf = ac.createBuffer(1, Math.floor(ac.sampleRate * 0.22), ac.sampleRate);
+      const d = noiseBuf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (d.length * 0.35));
+    }
+    if (ac.state === 'suspended') ac.resume().catch(() => {});
+  }
+  function tone(type, f0, f1, delay, dur, vol) {
+    if (!ac || ac.state !== 'running') return;
+    const t = ac.currentTime + delay, o = ac.createOscillator(), g = ac.createGain();
+    o.type = type; o.frequency.setValueAtTime(f0, t);
+    if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, t + dur * 0.65);
+    g.gain.setValueAtTime(0.0008, t); g.gain.linearRampToValueAtTime(vol, t + Math.min(0.025, dur * 0.2)); g.gain.exponentialRampToValueAtTime(0.0006, t + dur);
+    o.connect(g); g.connect(master); o.start(t); o.stop(t + dur + 0.02);
+  }
+  function playSplash(xNorm, count, spIdx) {
+    if (!ac || ac.state !== 'running') return;
+    const now = ac.currentTime, p0 = 240 + xNorm * 95 + Math.min(count, 60) * 1.9;
+    tone('sine', p0, p0 * 2.4, 0, 0.13, 0.24);
+    if (noiseBuf) {
+      const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+      s.buffer = noiseBuf; f.type = 'bandpass'; f.frequency.setValueAtTime(980 + xNorm * 480, now); f.Q.value = 1.6;
+      g.gain.setValueAtTime(0.11, now); g.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+      s.connect(f); f.connect(g); g.connect(master); s.start(now);
+    }
+    const idx = Math.min(Math.floor((count - 2) * 0.5), SCALE.length - 1);
+    const wi = count > 30 ? (5 + ((count - 30) % (SCALE.length - 5))) : Math.max(0, idx);
+    const freq = SCALE[wi], ov = freq * (spIdx % 3 === 0 ? 3 : 2);
+    tone(spIdx % 2 ? 'triangle' : 'sine', freq, freq, 0.018, spIdx === 6 ? 0.68 : 0.44, 0.18);
+    tone('sine', ov, ov, 0.02, 0.26, 0.055);
+    if (count >= 8)  tone('sine', SCALE[(wi + 2) % SCALE.length], SCALE[(wi + 2) % SCALE.length], 0.05, 0.52, 0.085);
+    if (count >= 25) tone('triangle', SCALE[Math.max(0, wi - 3)] * 0.5, SCALE[Math.max(0, wi - 3)] * 0.5, 0.035, 0.72, 0.075);
+    if (count >= 50) tone('sine', SCALE[(wi + 4) % SCALE.length], SCALE[(wi + 4) % SCALE.length], 0.08, 0.85, 0.065);
+  }
+  function playTinyPop(mul = 1) {
+    if (!ac || ac.state !== 'running' || ac.currentTime - lastPopSnd < 0.09) return;
+    lastPopSnd = ac.currentTime; tone('sine', 520 * mul, 960 * mul, 0, 0.055, 0.042);
+  }
+  function playDragNote(xNorm) {
+    if (!ac || ac.state !== 'running' || ac.currentTime - lastDragSnd < 0.13) return;
+    lastDragSnd = ac.currentTime; const f = SCALE[Math.floor(clamp(xNorm, 0, 0.99) * 10) + 2]; tone('sine', f, f, 0, 0.22, 0.05);
+  }
+
+  // --- 1D Spring-Wave Surface Physics ---
+  const WAVE_N = 76;
+  const waveY = new Float32Array(WAVE_N), waveV = new Float32Array(WAVE_N), waveL = new Float32Array(WAVE_N), waveR = new Float32Array(WAVE_N);
+
+  function disturbWater(x, str) {
+    const idx = Math.round(clamp(x / W, 0, 1) * (WAVE_N - 1));
+    for (let d = -2; d <= 2; d++) { const k = idx + d; if (k >= 0 && k < WAVE_N) waveV[k] += str * Math.exp(-d * d * 0.45); }
+  }
+  function getSwell(x) {
+    const u = x / W, n = fishes.length, wb = smoothstep(26, 56, n), amp = 3.2 + Math.min(n, 50) * 0.11 + wb * 11.5;
+    return Math.sin(u * Math.PI * 3.2 - time * (1.45 + wb * 0.75)) * amp + Math.sin(u * Math.PI * 6.4 + time * 2.1) * (amp * 0.32);
+  }
+  function getSurfaceY(x) {
+    const t = clamp(x / W, 0, 1) * (WAVE_N - 1), i = Math.floor(t);
+    return surfaceBaseY + lerp(waveY[i], waveY[Math.min(i + 1, WAVE_N - 1)], t - i) + getSwell(x);
+  }
+  function updateWaves(dt) {
+    const step = Math.min(dt * 60, 2), k = 0.026 * step, damp = Math.pow(0.955, step), sp = 0.22 * step;
+    for (let i = 0; i < WAVE_N; i++) { waveV[i] = (waveV[i] - k * waveY[i]) * damp; waveY[i] += waveV[i] * step; }
+    for (let p = 0; p < 2; p++) {
+      for (let i = 0; i < WAVE_N; i++) {
+        if (i > 0) { waveL[i] = sp * (waveY[i] - waveY[i - 1]); waveV[i - 1] += waveL[i]; }
+        if (i < WAVE_N - 1) { waveR[i] = sp * (waveY[i] - waveY[i + 1]); waveV[i + 1] += waveR[i]; }
+      }
+      for (let i = 0; i < WAVE_N; i++) { if (i > 0) waveY[i - 1] += waveL[i]; if (i < WAVE_N - 1) waveY[i + 1] += waveR[i]; }
+    }
+  }
+
+  // --- 8 Distinct Colorful Fish Species ---
+  const SPECIES = [
+    { body: '#ff6b57', accent: '#fff4eb', fin: '#ff9678', pat: 'stripe',   rx: 1.00, ry: 0.62, tail: 'round' },
+    { body: '#36b5ff', accent: '#ffe14d', fin: '#74d6ff', pat: 'band',     rx: 1.08, ry: 0.68, tail: 'fork' },
+    { body: '#ffd644', accent: '#ff8a3d', fin: '#fff08a', pat: 'stripe',   rx: 0.96, ry: 0.72, tail: 'fan' },
+    { body: '#ff87b7', accent: '#ffe8f2', fin: '#ffb5d4', pat: 'belly',    rx: 1.02, ry: 0.66, tail: 'ribbon' },
+    { body: '#3be0b5', accent: '#fff6b8', fin: '#82f5d4', pat: 'dots',     rx: 1.04, ry: 0.60, tail: 'fork' },
+    { body: '#b388ff', accent: '#ffd0ec', fin: '#d4b8ff', pat: 'crescent', rx: 1.06, ry: 0.64, tail: 'fan' },
+    { body: '#fff078', accent: '#ff9de6', fin: '#99f3ff', pat: 'sparkle',  rx: 1.10, ry: 0.65, tail: 'ribbon' },
+    { body: '#ff9e52', accent: '#fff1cc', fin: '#ffc185', pat: 'dots',     rx: 0.88, ry: 0.76, tail: 'round' }
+  ];
+
+  let speciesBag = [], lastSpecies = -1;
+  function nextSpecies() {
+    if (!speciesBag.length) {
+      speciesBag = SPECIES.map((_, i) => i);
+      for (let i = speciesBag.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [speciesBag[i], speciesBag[j]] = [speciesBag[j], speciesBag[i]];
+      }
+      if (speciesBag[0] === lastSpecies && speciesBag.length > 1) [speciesBag[0], speciesBag[1]] = [speciesBag[1], speciesBag[0]];
+    }
+    return (lastSpecies = speciesBag.shift());
+  }
+
+  // --- Giant Whale Silhouette Target (u in [-1.18, 1.0], v in [-0.48, 0.50]) ---
+  function inWhale(u, v) {
+    if (u >= -0.45 && u <= 0.98) {
+      const t = (u + 0.45) / 1.43;
+      const top = -0.35 * Math.sin(Math.pow(t, 0.72) * Math.PI) - 0.05 * Math.sin(t * Math.PI);
+      const bot = 0.35 * Math.sin(Math.pow(t, 0.56) * Math.PI);
+      if (v >= top && v <= bot) return true;
+    }
+    if (u >= -0.92 && u <= -0.25) {
+      const t = (u + 0.92) / 0.67;
+      if (Math.abs(v + 0.02 * (1 - t)) <= 0.058 + 0.195 * t * t) return true;
+    }
+    if (u >= -1.18 && u <= -0.78) {
+      const du = (u + 0.92) / 0.24, spread = 0.43 * clamp(1 - Math.abs(du + 0.14) * 0.88, 0, 1);
+      const cut = u < -0.95 ? (-0.95 - u) * 0.95 : 0;
+      if (Math.abs(v) <= spread && Math.abs(v) >= cut) return true;
+    }
+    const fu = (u - 0.14) / 0.26, fv = (v - 0.34) / 0.17;
+    return fu * fu + fv * fv <= 1 && v > 0.15 && u < 0.35 && u + v * 0.6 > -0.02;
+  }
+
+  const whaleSlots = [];
+  function ensureWhaleSlot(idx) {
+    while (whaleSlots.length <= idx) {
+      const k = whaleSlots.length, wantEdge = k < 42;
+      let seed = (k + 1) * 9301 + 49297, u = 0, v = 0;
+      const sRand = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+      for (let tries = 0; tries < 220; tries++) {
+        const cu = -1.18 + sRand() * 2.18, cv = -0.48 + sRand() * 0.98;
+        if (inWhale(cu, cv)) {
+          if (wantEdge && tries < 160) {
+            const edge = !inWhale(cu + 0.055, cv) || !inWhale(cu - 0.055, cv) || !inWhale(cu, cv + 0.055) || !inWhale(cu, cv - 0.055);
+            if (!edge) continue;
+          }
+          u = cu; v = cv; break;
+        }
+      }
+      whaleSlots.push({ u, v, phase: (k * 2.39996) % TAU, wig: 0.6 + (k % 5) * 0.18 });
+    }
+    return whaleSlots[idx];
+  }
+
+  // --- World State ---
+  const fishes = [], bubbles = [], foams = [], droplets = [], sparkles = [], ripples = [];
+  const seaweeds = [], crabs = [], clams = [], blooms = [], pebbles = [];
+  const pointers = new Map();
+
+  function createFish(x, y, sp, fromTap) {
+    const idx = fishes.length;
+    ensureWhaleSlot(idx);
+    fishes.push({
+      idx, sp, x, y,
+      vx: fromTap ? rand(-45, 45) : rand(-25, 25),
+      vy: fromTap ? rand(175, 255) : rand(-10, 10),
+      ang: fromTap ? Math.PI * 0.5 : 0,
+      size: rand(17, 23), pop: fromTap ? 0.15 : 1,
+      oAng: idx * 2.39996 + rand(-0.2, 0.2), oLayer: Math.floor(Math.sqrt(idx + 1)), oSpd: rand(0.68, 0.96),
+      tail: rand(0, TAU), blinkT: rand(1.5, 5.5), blink: 0,
+      happy: fromTap ? 1.5 : 0, dive: fromTap ? 0.44 : 0, depth: rand(0.84, 1.12)
+    });
+  }
+
+  function initSeabed() {
+    seaweeds.length = crabs.length = clams.length = pebbles.length = 0;
+    for (let i = 0; i < 15; i++) seaweeds.push({ x: (i + 0.5) / 15 * W + rand(-20, 20), h: rand(68, 142), ph: rand(0, TAU), spd: rand(1.1, 1.8), hue: rand(135, 168), bend: 0, bendV: 0, th: rand(7, 12) });
+    for (const [rx, col, hi, s] of [[0.22, '#ff6f61', '#ff9d91', 1], [0.52, '#ff8a5b', '#ffb899', 0.88], [0.78, '#ff6b9d', '#ffa3c3', 0.96]]) crabs.push({ x: W * rx, rx, y: seabedY + 6, vy: 0, dir: Math.random() < 0.5 ? 1 : -1, walkT: rand(1, 4), col, hi, s, joy: 0, clap: rand(0, TAU), blinkT: rand(2, 5), blink: 0 });
+    for (const [rx, col, rim, pearl] of [[0.36, '#ff9ec7', '#ffd4e7', '#fff7d6'], [0.67, '#b89cff', '#e0d4ff', '#d8f8ff']]) clams.push({ x: W * rx, rx, y: seabedY + 14, col, rim, pearl, open: 0.25, joy: 0, br: rand(0, TAU), bubT: rand(2.5, 6) });
+    for (let i = 0; i < 26; i++) pebbles.push({ rx: Math.random(), dy: rand(8, 54), rw: rand(7, 18), rh: rand(4, 9), col: ['#e5c194', '#d4ad7f', '#efd2ab'][i % 3] });
+  }
+  function resize() {
+    DPR = Math.min(window.devicePixelRatio || 1, 2); W = window.innerWidth; H = window.innerHeight;
+    canvas.width = Math.round(W * DPR); canvas.height = Math.round(H * DPR);
+    surfaceBaseY = Math.round(H * 0.21); seabedY = Math.round(H * 0.87);
+    for (const c of crabs) { c.x = clamp(c.x, 40, W - 40); c.y = seabedY + 6; }
+    for (const cl of clams) { cl.x = W * cl.rx; cl.y = seabedY + 14; }
+    for (let i = 0; i < seaweeds.length; i++) seaweeds[i].x = (i + 0.5) / seaweeds.length * W;
+  }
+  function addBubble(x, y, r, vx = 0, vy = 0, tint = null) { if (bubbles.length > 165) bubbles.shift(); bubbles.push({ x, y, r: r || rand(4, 11), vx: vx + rand(-18, 18), vy: vy || rand(-45, -95), w: rand(0, TAU), ws: rand(2.5, 5.2), tint }); }
+  function addFoam(x, r) { if (foams.length > 85) foams.shift(); foams.push({ x, r: clamp(r * 1.15, 4, 15), vx: rand(-10, 10), life: rand(12, 22), max: 22 }); }
+  function addSpark(x, y, col, heart = false) { if (sparkles.length > 135) sparkles.shift(); sparkles.push({ x, y, vx: rand(-35, 35), vy: heart ? rand(-72, -35) : rand(-55, 25), r: heart ? rand(7, 11) : rand(4, 9), col: col || '#fff7a8', life: rand(0.7, 1.35), rot: rand(0, TAU), heart }); }
+
+  // --- Tap & Drag (1 tap = +1 fish guaranteed, never dropped) ---
+  function handleTap(x, y) {
+    initAudio(); hasTapped = true; idleTime = 0;
+    const sy = getSurfaceY(x), spIdx = nextSpecies(), sp = SPECIES[spIdx];
+    createFish(x, sy + 6, spIdx, true);
+    disturbWater(x, 26);
+    for (let i = 0; i < 8; i++) {
+      if (droplets.length > 70) droplets.shift();
+      const a = rand(-Math.PI * 0.85, -Math.PI * 0.15), spd = rand(110, 260);
+      droplets.push({ x: x + rand(-14, 14), y: sy - 2, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, r: rand(3, 6.5) });
+    }
+    for (let i = 0; i < 7; i++) addBubble(x + rand(-22, 22), sy + rand(12, 48), rand(4, 12), rand(-25, 25), rand(-35, -85));
+    if (ripples.length > 36) ripples.shift();
+    ripples.push({ x, y: Math.max(y, sy + 14), r: 8, maxR: rand(55, 115), life: 1 });
+    for (let i = 0; i < 6; i++) addSpark(x + rand(-24, 24), sy + rand(-18, 28), i % 2 ? sp.body : '#fff6a6', false);
+    if (blooms.length > 55) blooms.shift();
+    blooms.push({ rx: clamp((x + rand(-22, 22)) / W, 0.04, 0.96), dy: rand(4, 34), col: sp.body, s: 0.1, ts: rand(7, 14), ph: rand(0, TAU), kind: Math.floor(Math.random() * 3) });
+
+    for (let i = 0; i < fishes.length - 1; i++) {
+      if (Math.hypot(fishes[i].x - x, fishes[i].y - y) < 160) fishes[i].happy = Math.max(fishes[i].happy, 0.9);
+    }
+    for (const c of crabs) {
+      const near = Math.abs(c.x - x) < 140;
+      c.joy = Math.max(c.joy, near ? 2.2 : 1.35);
+      if (c.y >= seabedY + 4) c.vy = near ? -240 : rand(-195, -135);
+      if (near || Math.random() < 0.55) addSpark(c.x + rand(-12, 12), c.y - 26, '#ff85b3', true);
+    }
+    for (const cl of clams) {
+      const near = Math.abs(cl.x - x) < 150;
+      cl.joy = Math.max(cl.joy, near ? 2.2 : 1.4);
+      addBubble(cl.x + rand(-8, 8), cl.y - 14, rand(6, 11), rand(-12, 12), rand(-65, -95), cl.pearl);
+      if (near || Math.random() < 0.5) addSpark(cl.x + rand(-14, 14), cl.y - 24, cl.pearl, false);
+    }
+    playSplash(clamp(x / W, 0, 1), fishes.length, spIdx);
+  }
+
+  function handleDrag(x, y, dx, dy) {
+    idleTime = 0;
+    const sy = getSurfaceY(x);
+    if (Math.abs(y - sy) < 95) disturbWater(x, clamp(dy * 0.45 + Math.hypot(dx, dy) * 0.25, -18, 18));
+    if (Math.hypot(dx, dy) > 4) {
+      if (Math.random() < 0.55) addBubble(x + rand(-8, 8), Math.max(y, sy + 8), rand(3, 8), dx * 0.4, rand(-50, -25));
+      if (Math.random() < 0.45) addSpark(x + rand(-10, 10), y + rand(-10, 10), '#d8fbff', false);
+      for (const f of fishes) {
+        if (Math.hypot(f.x - x, f.y - y) < 110) { f.vx += dx * 2.2; f.vy += dy * 2.2; f.happy = Math.max(f.happy, 0.7); }
+      }
+      for (const sw of seaweeds) {
+        if (Math.abs(sw.x - x) < 70 && y > seabedY - sw.h - 40) sw.bendV += clamp(dx * 0.04, -0.8, 0.8);
+      }
+      playDragNote(clamp(x / W, 0, 1));
+    }
+  }
+
+  canvas.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    const r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+    pointers.set(e.pointerId, { x, y }); handleTap(x, y);
+  }, { passive: false });
+
+  canvas.addEventListener('pointermove', (e) => {
+    const p = pointers.get(e.pointerId); if (!p) return;
+    e.preventDefault();
+    const r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+    handleDrag(x, y, x - p.x, y - p.y); p.x = x; p.y = y;
+  }, { passive: false });
+
+  const endPtr = (e) => pointers.delete(e.pointerId);
+  canvas.addEventListener('pointerup', endPtr);
+  canvas.addEventListener('pointercancel', endPtr);
+
+  // --- Continuous Simulation Update ---
+  function update(dt) {
+    time += dt; idleTime += dt;
+    updateWaves(dt);
+
+    const n = fishes.length, wb = smoothstep(26, 52, n);
+    camScale = lerp(camScale, clamp(1 / (1 + Math.max(0, n - 14) * 0.0052), 0.64, 1), 1 - Math.exp(-dt * 2.5));
+
+    const cx = W * 0.5 + Math.sin(time * 0.38) * (W * 0.065);
+    const cy = lerp(surfaceBaseY + 115, seabedY - 115, 0.48) + Math.sin(time * 0.55) * 18;
+    const baseRx = clamp(46 + Math.sqrt(n) * 30, 52, W * 0.34);
+    const baseRy = clamp(30 + Math.sqrt(n) * 18, 34, (seabedY - surfaceBaseY) * 0.30);
+    const wSx = Math.min(W * 0.36, 360) / camScale * (0.94 + Math.max(0, Math.min(n - 50, 60)) * 0.0012);
+    const wSy = Math.min((seabedY - surfaceBaseY) * 0.48, 250) / camScale;
+    const wCx = W * 0.5 + Math.sin(time * 0.42) * (W * 0.08);
+    const wCy = lerp(surfaceBaseY + 100, seabedY - 105, 0.50) + Math.cos(time * 0.65) * 16;
+
+    if (wb > 0.72 && Math.random() < dt * 4.5) {
+      const sx = wCx + 0.52 * wSx * camScale, sy = wCy - 0.30 * wSy * camScale;
+      addBubble(sx + rand(-14, 14), sy, rand(5, 11), rand(-18, 18), rand(-130, -90), '#e5fbff');
+      if (Math.random() < 0.45) addSpark(sx + rand(-16, 16), sy - 8, '#fff7a8', false);
+    }
+
+    for (let i = 0; i < n; i++) {
+      const f = fishes[i];
+      f.pop = lerp(f.pop, 1, 1 - Math.exp(-dt * 9));
+      if (f.happy > 0) f.happy = Math.max(0, f.happy - dt);
+      if (f.dive > 0) f.dive = Math.max(0, f.dive - dt);
+      if ((f.blinkT -= dt) <= 0) { f.blink = 0.14; f.blinkT = rand(2.4, 6.2); }
+      if (f.blink > 0) f.blink = Math.max(0, f.blink - dt);
+
+      f.oAng += dt * f.oSpd * (1.28 - 0.35 * wb);
+      const rf = clamp(0.32 + (f.oLayer / (Math.sqrt(n) + 1)) * 0.72, 0.28, 1.08);
+      const ox = cx + Math.cos(f.oAng) * baseRx * rf;
+      const oy = cy + Math.sin(f.oAng) * baseRy * rf + Math.sin(f.oAng * 2 + time) * 8;
+      const sl = whaleSlots[i], bend = Math.sin(time * 2.4 - sl.u * 3.1) * (0.03 + 0.11 * Math.max(0, -sl.u));
+      const wx = wCx + sl.u * wSx * camScale + Math.cos(time * 1.9 * sl.wig + sl.phase) * 9;
+      const wy = wCy + (sl.v + bend) * wSy * camScale + Math.sin(time * 2.1 * sl.wig + sl.phase) * 7;
+      const tx = lerp(ox, wx, wb), ty = lerp(oy, wy, wb);
+
+      if (f.dive > 0) {
+        f.vx *= Math.pow(0.95, dt * 60); f.vy = lerp(f.vy, (ty - f.y) * 2.2, dt * 4);
+      } else {
+        const pull = 3.6 + wb * 2.4, dmp = Math.pow(0.905, dt * 60);
+        f.vx = (f.vx + (tx - f.x) * pull * dt) * dmp;
+        f.vy = (f.vy + (ty - f.y) * pull * dt) * dmp;
+      }
+      f.x += f.vx * dt; f.y += f.vy * dt;
+      const minY = getSurfaceY(f.x) + 18, maxY = seabedY - 22;
+      if (f.y < minY) { f.y = minY; f.vy = Math.abs(f.vy) * 0.4 + 12; }
+      if (f.y > maxY) { f.y = maxY; f.vy = -Math.abs(f.vy) * 0.4 - 12; }
+
+      const spd = Math.hypot(f.vx, f.vy);
+      const want = spd > 14 ? Math.atan2(f.vy, f.vx) : lerp(f.oAng + Math.PI * 0.5, 0, wb);
+      let df = want - f.ang;
+      while (df > Math.PI) df -= TAU;
+      while (df < -Math.PI) df += TAU;
+      f.ang += df * clamp(dt * 8.5, 0, 1);
+      f.tail += dt * (7.5 + clamp(spd * 0.045, 0, 8) + (f.happy > 0 ? 5 : 0));
+      if (f.sp === 6 && Math.random() < dt * 2.4) addSpark(f.x, f.y, `hsl(${(time * 90 + i * 37) % 360},95%,78%)`, false);
+    }
+
+    for (let i = droplets.length - 1; i >= 0; i--) {
+      const d = droplets[i]; d.vy += 680 * dt; d.x += d.vx * dt; d.y += d.vy * dt;
+      if (d.vy > 0 && d.y >= getSurfaceY(d.x)) { disturbWater(d.x, 4.5); addFoam(d.x, d.r * 0.9); droplets.splice(i, 1); }
+    }
+    for (let i = bubbles.length - 1; i >= 0; i--) {
+      const b = bubbles[i]; b.w += dt * b.ws; b.vx *= Math.pow(0.95, dt * 60); b.vy = lerp(b.vy, -58 - b.r * 2.2, dt * 2.5);
+      b.x += (b.vx + Math.sin(b.w) * 18) * dt; b.y += b.vy * dt;
+      if (b.y <= getSurfaceY(b.x) + b.r * 0.4) { addFoam(b.x, b.r); if (Math.random() < 0.25) playTinyPop(1 + b.r * 0.04); bubbles.splice(i, 1); }
+    }
+    for (let i = foams.length - 1; i >= 0; i--) {
+      const fm = foams[i]; fm.life -= dt; fm.x += (fm.vx + Math.sin(time * 0.8 + i) * 6) * dt; fm.vx *= Math.pow(0.97, dt * 60);
+      if (fm.life <= 0) foams.splice(i, 1);
+    }
+    for (let i = sparkles.length - 1; i >= 0; i--) {
+      const s = sparkles[i]; s.life -= dt; s.x += s.vx * dt; s.y += s.vy * dt; s.vx *= Math.pow(0.96, dt * 60); s.rot += dt * 2.4;
+      if (s.life <= 0) sparkles.splice(i, 1);
+    }
+    for (let i = ripples.length - 1; i >= 0; i--) {
+      const r = ripples[i]; r.life -= dt * 1.15; r.r = lerp(r.maxR, 8, Math.max(0, r.life));
+      if (r.life <= 0) ripples.splice(i, 1);
+    }
+    for (const bl of blooms) bl.s = lerp(bl.s, bl.ts, dt * 2.5);
+    for (const sw of seaweeds) {
+      sw.bendV = (sw.bendV + (-sw.bend * 12 + Math.sin(time * 1.3 + sw.ph) * (0.48 + wb * 0.64)) * dt) * Math.pow(0.92, dt * 60);
+      sw.bend = clamp(sw.bend + sw.bendV * dt, -0.7, 0.7);
+    }
+
+    const party = n >= 50 ? 1 : 0;
+    for (const c of crabs) {
+      if (c.joy > 0) c.joy = Math.max(0, c.joy - dt);
+      c.clap += dt * (c.joy > 0 ? 14 : 4 + party * 3);
+      if ((c.blinkT -= dt) <= 0) { c.blink = 0.14; c.blinkT = rand(2.5, 5.5); }
+      if (c.blink > 0) c.blink = Math.max(0, c.blink - dt);
+      if (c.y < seabedY + 6 || c.vy < 0) {
+        c.vy += 580 * dt; c.y += c.vy * dt;
+        if (c.y >= seabedY + 6) { c.y = seabedY + 6; c.vy = 0; }
+      } else if (party && Math.random() < dt * 0.55) { c.vy = -140; c.joy = Math.max(c.joy, 0.9); }
+      if ((c.walkT -= dt) <= 0) { c.dir = Math.random() < 0.35 ? 0 : (Math.random() < 0.5 ? -1 : 1); c.walkT = rand(1.4, 3.8); }
+      c.x += c.dir * (c.joy > 0 ? 28 : 16) * dt;
+      const lo = W * Math.max(0.06, c.rx - 0.11), hi = W * Math.min(0.94, c.rx + 0.11);
+      if (c.x < lo) { c.x = lo; c.dir = 1; } else if (c.x > hi) { c.x = hi; c.dir = -1; }
+    }
+    for (const cl of clams) {
+      if (cl.joy > 0) cl.joy = Math.max(0, cl.joy - dt);
+      cl.open = lerp(cl.open, cl.joy > 0 ? 1 : 0.24 + 0.14 * Math.sin(time * 1.4 + cl.br) + party * 0.35, 1 - Math.exp(-dt * 7));
+      if ((cl.bubT -= dt) <= 0) { cl.bubT = rand(3.2, 6.8); addBubble(cl.x + rand(-6, 6), cl.y - 12, rand(4, 8), rand(-8, 8), rand(-55, -75), cl.pearl); }
+    }
+    if (Math.random() < dt * 1.6) addBubble(rand(W * 0.08, W * 0.92), seabedY, rand(3, 7), 0, rand(-45, -70));
+  }
+
+  // --- Rendering ---
+  function drawStar(x, y, r, col, rot) {
+    ctx.save(); ctx.translate(x, y); ctx.rotate(rot); ctx.fillStyle = col; ctx.beginPath();
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * TAU, rad = i % 2 ? r * 0.36 : r;
+      i ? ctx.lineTo(Math.cos(a) * rad, Math.sin(a) * rad) : ctx.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
+    }
+    ctx.closePath(); ctx.fill(); ctx.restore();
+  }
+
+  function drawHeart(x, y, r, col) {
+    ctx.save(); ctx.translate(x, y); ctx.fillStyle = col; ctx.beginPath();
+    ctx.moveTo(0, r * 0.35);
+    ctx.bezierCurveTo(-r, -r * 0.4, -r * 0.55, -r * 1.1, 0, -r * 0.42);
+    ctx.bezierCurveTo(r * 0.55, -r * 1.1, r, -r * 0.4, 0, r * 0.35);
+    ctx.fill(); ctx.restore();
+  }
+
+  function drawSkyAndOcean() {
+    const sky = ctx.createLinearGradient(0, 0, 0, surfaceBaseY + 35);
+    sky.addColorStop(0, '#74d6ff'); sky.addColorStop(0.65, '#c8f3ff'); sky.addColorStop(1, '#fff6da');
+    ctx.fillStyle = sky; ctx.fillRect(0, 0, W, surfaceBaseY + 40);
+
+    const sunX = W * (0.16 + 0.04 * Math.sin(time * 0.08)), sunY = surfaceBaseY * 0.42;
+    const sg = ctx.createRadialGradient(sunX, sunY, 8, sunX, sunY, 120);
+    sg.addColorStop(0, 'rgba(255,252,210,0.95)'); sg.addColorStop(0.35, 'rgba(255,240,175,0.45)'); sg.addColorStop(1, 'rgba(255,240,175,0)');
+    ctx.fillStyle = sg; ctx.beginPath(); ctx.arc(sunX, sunY, 120, 0, TAU); ctx.fill();
+
+    ctx.fillStyle = 'rgba(255,255,255,0.72)';
+    for (let i = 0; i < 4; i++) {
+      const cx = ((i * 310 + time * (7 + i * 2.5)) % (W + 220)) - 110, cy = surfaceBaseY * (0.28 + (i % 2) * 0.22), sc = 0.75 + (i % 3) * 0.2;
+      ctx.beginPath(); ctx.arc(cx, cy, 26 * sc, 0, TAU); ctx.arc(cx + 24 * sc, cy - 8 * sc, 30 * sc, 0, TAU); ctx.arc(cx + 50 * sc, cy, 22 * sc, 0, TAU); ctx.fill();
+    }
+
+    ctx.beginPath(); ctx.moveTo(0, H);
+    for (let i = 0; i < WAVE_N; i++) ctx.lineTo((i / (WAVE_N - 1)) * W, surfaceBaseY - 7 + Math.sin(i * 0.28 + time * 1.4) * 4.5 + waveY[i] * 0.45);
+    ctx.lineTo(W, H); ctx.closePath(); ctx.fillStyle = 'rgba(42,186,226,0.48)'; ctx.fill();
+
+    ctx.save();
+    ctx.beginPath(); ctx.moveTo(0, H);
+    for (let i = 0; i < WAVE_N; i++) { const x = (i / (WAVE_N - 1)) * W; ctx.lineTo(x, surfaceBaseY + waveY[i] + getSwell(x)); }
+    ctx.lineTo(W, H); ctx.closePath();
+    const sea = ctx.createLinearGradient(0, surfaceBaseY, 0, H);
+    sea.addColorStop(0, '#3ad0f0'); sea.addColorStop(0.28, '#19a5d8'); sea.addColorStop(0.75, '#0d6ca8'); sea.addColorStop(1, '#0a4c82');
+    ctx.fillStyle = sea; ctx.fill(); ctx.clip();
+
+    for (let i = 0; i < 6; i++) {
+      const rx = W * (0.08 + i * 0.17) + Math.sin(time * 0.35 + i * 1.3) * 42;
+      const rw = 55 + 32 * Math.sin(time * 0.48 + i), tilt = 75 + Math.sin(time * 0.25 + i) * 28, a = 0.085 + 0.055 * Math.sin(time * 0.7 + i * 1.7);
+      const rg = ctx.createLinearGradient(rx, surfaceBaseY, rx + tilt, seabedY);
+      rg.addColorStop(0, `rgba(225,255,245,${a * 1.6})`); rg.addColorStop(0.65, `rgba(140,240,255,${a * 0.6})`); rg.addColorStop(1, 'rgba(140,240,255,0)');
+      ctx.fillStyle = rg; ctx.beginPath();
+      ctx.moveTo(rx - rw * 0.4, surfaceBaseY - 20); ctx.lineTo(rx + rw * 0.4, surfaceBaseY - 20);
+      ctx.lineTo(rx + tilt + rw * 1.2, seabedY + 30); ctx.lineTo(rx + tilt - rw * 0.8, seabedY + 30); ctx.closePath(); ctx.fill();
+    }
+
+    const wb = smoothstep(32, 54, fishes.length);
+    if (wb > 0.02) {
+      const wx = W * 0.5 + Math.sin(time * 0.42) * (W * 0.08), wy = lerp(surfaceBaseY + 100, seabedY - 105, 0.50) + Math.cos(time * 0.65) * 16;
+      const ag = ctx.createRadialGradient(wx, wy, 30, wx, wy, Math.min(W, H) * 0.46);
+      ag.addColorStop(0, `rgba(175,248,255,${0.20 * wb})`); ag.addColorStop(0.55, `rgba(145,225,255,${0.09 * wb})`); ag.addColorStop(1, 'rgba(145,225,255,0)');
+      ctx.fillStyle = ag; ctx.beginPath(); ctx.arc(wx, wy, Math.min(W, H) * 0.46, 0, TAU); ctx.fill();
+    }
+    drawSeabed();
+    ctx.restore();
+
+    ctx.beginPath();
+    for (let i = 0; i < WAVE_N; i++) {
+      const x = (i / (WAVE_N - 1)) * W, y = surfaceBaseY + waveY[i] + getSwell(x);
+      i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+    }
+    ctx.strokeStyle = 'rgba(235,253,255,0.88)'; ctx.lineWidth = 4; ctx.lineCap = 'round'; ctx.stroke();
+
+    const inv = !hasTapped ? 1 : smoothstep(10, 14, idleTime) * 0.7;
+    if (inv > 0.02) {
+      const ix = W * 0.5 + Math.sin(time * 0.9) * 55, iy = getSurfaceY(ix), p = (time * 0.85) % 1, bob = Math.sin(time * 3.6) * 8;
+      ctx.save(); ctx.strokeStyle = `rgba(255,252,200,${(1 - p) * 0.8 * inv})`; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.ellipse(ix, iy, 18 + p * 58, 6 + p * 16, 0, 0, TAU); ctx.stroke();
+      drawStar(ix, iy - 14 + bob, 11 + Math.sin(time * 4) * 2, `rgba(255,250,175,${0.92 * inv})`, time * 0.8);
+      drawStar(ix - 34, iy - 4 - bob * 0.5, 6, `rgba(255,255,255,${0.78 * inv})`, -time);
+      drawStar(ix + 36, iy - 6 + bob * 0.4, 7, `rgba(210,255,250,${0.82 * inv})`, time * 1.2);
+      ctx.restore();
+    }
+  }
+
+  function drawSeabed() {
+    ctx.beginPath(); ctx.moveTo(0, H);
+    for (let x = 0; x <= W; x += 40) ctx.lineTo(x, seabedY - 12 + Math.sin(x * 0.006 + 1.1) * 14);
+    ctx.lineTo(W, H); ctx.closePath(); ctx.fillStyle = '#d9b585'; ctx.fill();
+
+    ctx.beginPath(); ctx.moveTo(0, H);
+    for (let x = 0; x <= W; x += 32) ctx.lineTo(x, seabedY + Math.sin(x * 0.0085) * 10 + Math.cos(x * 0.017) * 4);
+    ctx.lineTo(W, H); ctx.closePath();
+    const sg = ctx.createLinearGradient(0, seabedY - 10, 0, H);
+    sg.addColorStop(0, '#f3d8a8'); sg.addColorStop(0.5, '#e5c18a'); sg.addColorStop(1, '#c99f68');
+    ctx.fillStyle = sg; ctx.fill();
+
+    ctx.save(); ctx.globalAlpha = 0.22; ctx.strokeStyle = '#fff9d6'; ctx.lineWidth = 4;
+    for (let i = 0; i < 9; i++) {
+      const cx = ((i * 150 + Math.sin(time * 0.8 + i) * 35) % (W + 80)) - 40;
+      ctx.beginPath(); ctx.ellipse(cx, seabedY + 12 + (i % 3) * 14, 34 + Math.sin(time * 1.4 + i) * 12, 5, 0, 0, TAU); ctx.stroke();
+    }
+    ctx.restore();
+
+    for (const p of pebbles) { ctx.fillStyle = p.col; ctx.beginPath(); ctx.ellipse(p.rx * W, seabedY + p.dy, p.rw, p.rh, 0, 0, TAU); ctx.fill(); }
+    for (const bl of blooms) {
+      ctx.save(); ctx.translate(bl.rx * W + Math.sin(time * 2.2 + bl.ph) * 2.5, seabedY + bl.dy); ctx.fillStyle = bl.col;
+      if (bl.kind === 0) {
+        for (let p = 0; p < 5; p++) { const a = (p / 5) * TAU + time * 0.3; ctx.beginPath(); ctx.arc(Math.cos(a) * bl.s * 0.45, Math.sin(a) * bl.s * 0.35, bl.s * 0.36, 0, TAU); ctx.fill(); }
+        ctx.fillStyle = '#fff9c4'; ctx.beginPath(); ctx.arc(0, 0, bl.s * 0.26, 0, TAU); ctx.fill();
+      } else if (bl.kind === 1) { drawStar(0, 0, bl.s * 0.9, bl.col, bl.ph); }
+      else { ctx.beginPath(); ctx.arc(0, -bl.s * 0.3, bl.s * 0.42, 0, TAU); ctx.arc(-bl.s * 0.35, 0, bl.s * 0.32, 0, TAU); ctx.arc(bl.s * 0.35, 0, bl.s * 0.32, 0, TAU); ctx.fill(); }
+      ctx.restore();
+    }
+    for (const sw of seaweeds) {
+      ctx.save(); ctx.strokeStyle = `hsla(${sw.hue},64%,44%,0.74)`; ctx.lineCap = 'round';
+      let px = sw.x, py = seabedY + 6;
+      for (let s = 1; s <= 6; s++) {
+        const fr = s / 6, nx = sw.x + Math.sin(time * sw.spd + sw.ph + s * 0.65) * 14 * fr + sw.bend * 42 * fr * fr, ny = seabedY + 6 - s * (sw.h / 6);
+        ctx.lineWidth = sw.th * (1 - fr * 0.62); ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(nx, ny); ctx.stroke(); px = nx; py = ny;
+      }
+      ctx.restore();
+    }
+    for (const cl of clams) drawClam(cl);
+    for (const c of crabs) drawCrab(c);
+  }
+
+  function drawClam(cl) {
+    ctx.save(); ctx.translate(cl.x, cl.y);
+    ctx.fillStyle = cl.col; ctx.beginPath(); ctx.ellipse(0, 4, 24, 11, 0, 0, TAU); ctx.fill();
+    if (cl.open > 0.12) {
+      ctx.fillStyle = '#fff0f7'; ctx.beginPath(); ctx.ellipse(0, 0, 18, 7 * cl.open, 0, 0, TAU); ctx.fill();
+      const pr = 6.5 * Math.min(1, cl.open * 1.25);
+      ctx.fillStyle = cl.pearl; ctx.beginPath(); ctx.arc(0, -1, pr, 0, TAU); ctx.fill();
+      ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(-pr * 0.3, -1 - pr * 0.3, pr * 0.3, 0, TAU); ctx.fill();
+    }
+    ctx.save(); ctx.translate(0, 2); ctx.rotate(-0.22 - cl.open * 0.62);
+    ctx.fillStyle = cl.col; ctx.beginPath(); ctx.ellipse(0, -7, 23, 12, 0, Math.PI, TAU);
+    ctx.quadraticCurveTo(22, 0, 0, 1); ctx.quadraticCurveTo(-22, 0, -23, -7); ctx.fill();
+    ctx.strokeStyle = cl.rim; ctx.lineWidth = 2;
+    for (let r = -12; r <= 12; r += 6) { ctx.beginPath(); ctx.moveTo(0, -1); ctx.lineTo(r, -16); ctx.stroke(); }
+    if (cl.joy > 0.2) {
+      ctx.strokeStyle = '#2d243b'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(-6, -8, 2.5, Math.PI, TAU); ctx.stroke();
+      ctx.beginPath(); ctx.arc(6, -8, 2.5, Math.PI, TAU); ctx.stroke();
+    } else { ctx.fillStyle = '#2d243b'; ctx.beginPath(); ctx.arc(-6, -8, 2.1, 0, TAU); ctx.arc(6, -8, 2.1, 0, TAU); ctx.fill(); }
+    ctx.restore(); ctx.restore();
+  }
+
+  function drawCrab(c) {
+    ctx.save(); ctx.translate(c.x, c.y); ctx.scale(c.s, c.s);
+    const wave = Math.sin(c.clap) * (c.joy > 0 ? 0.52 : 0.16);
+    ctx.strokeStyle = c.col; ctx.lineWidth = 3.2; ctx.lineCap = 'round';
+    for (const side of [-1, 1]) {
+      for (let l = 0; l < 3; l++) {
+        ctx.beginPath(); ctx.moveTo(side * 12, 3 + l * 2.5);
+        ctx.lineTo(side * (22 + l * 2), 9 + l * 2.5 + Math.sin(time * 9 + l * 1.4 + side) * (c.dir ? 3 : 0.8)); ctx.stroke();
+      }
+      ctx.save(); ctx.translate(side * 15, -4); ctx.rotate(side * (-0.45 - (c.joy > 0 ? 0.45 : 0) + wave));
+      ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(side * 8, -11); ctx.stroke();
+      ctx.fillStyle = c.col; ctx.beginPath(); ctx.arc(side * 10, -15, 6.5, 0, TAU); ctx.fill();
+      ctx.fillStyle = '#0d6ca8'; ctx.beginPath(); ctx.moveTo(side * 10, -15); ctx.arc(side * 10, -15, 7, -Math.PI * 0.65, -Math.PI * 0.35); ctx.closePath(); ctx.fill();
+      ctx.restore();
+    }
+    ctx.fillStyle = c.col; ctx.beginPath(); ctx.ellipse(0, 0, 18, 13, 0, 0, TAU); ctx.fill();
+    ctx.fillStyle = c.hi; ctx.beginPath(); ctx.ellipse(-5, -5, 7, 3.5, -0.2, 0, TAU); ctx.fill();
+    for (const side of [-1, 1]) {
+      ctx.strokeStyle = c.col; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(side * 6, -10); ctx.lineTo(side * 8, -19); ctx.stroke();
+      ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(side * 8, -20, 4.5, 0, TAU); ctx.fill();
+      if (c.joy > 0.2) { ctx.strokeStyle = '#241b2f'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(side * 8, -19.5, 2.5, Math.PI, TAU); ctx.stroke(); }
+      else if (c.blink <= 0) {
+        ctx.fillStyle = '#241b2f'; ctx.beginPath(); ctx.arc(side * 8, -20.5, 2.4, 0, TAU); ctx.fill();
+        ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(side * 7.2, -21.5, 0.9, 0, TAU); ctx.fill();
+      }
+    }
+    ctx.fillStyle = 'rgba(255,195,210,0.65)'; ctx.beginPath(); ctx.arc(-9, 2, 3, 0, TAU); ctx.arc(9, 2, 3, 0, TAU); ctx.fill();
+    ctx.strokeStyle = '#4a1c28'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(0, 1, c.joy > 0 ? 5.5 : 4, 0.45, 2.68); ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawFish(f) {
+    const sp = SPECIES[f.sp];
+    const s = f.size * f.pop * camScale * f.depth * (f.happy > 0 ? 1 + Math.sin(time * 22) * 0.06 : 1);
+    const rx = s * sp.rx, ry = s * sp.ry, wag = Math.sin(f.tail) * 0.42;
+    const bodyCol = f.sp === 6 ? `hsl(${(time * 85 + f.idx * 25) % 360},92%,74%)` : sp.body;
+    const finCol = f.sp === 6 ? `hsl(${(time * 85 + f.idx * 25 + 65) % 360},95%,82%)` : sp.fin;
+
+    ctx.save(); ctx.translate(f.x, f.y); ctx.rotate(f.ang);
+    if (Math.cos(f.ang) < 0) ctx.scale(1, -1);
+
+    ctx.save(); ctx.translate(-rx * 0.82, 0); ctx.rotate(wag); ctx.fillStyle = finCol; ctx.globalAlpha = 0.88; ctx.beginPath();
+    if (sp.tail === 'ribbon') {
+      ctx.moveTo(0, 0); ctx.quadraticCurveTo(-rx * 0.65, -ry * 1.1, -rx * 1.15, -ry * 0.65);
+      ctx.quadraticCurveTo(-rx * 0.65, 0, -rx * 1.15, ry * 0.65); ctx.quadraticCurveTo(-rx * 0.65, ry * 1.1, 0, 0);
+    } else if (sp.tail === 'fork') {
+      ctx.moveTo(0, 0); ctx.lineTo(-rx * 0.82, -ry * 0.78); ctx.lineTo(-rx * 0.45, 0); ctx.lineTo(-rx * 0.82, ry * 0.78); ctx.closePath();
+    } else if (sp.tail === 'round') {
+      ctx.ellipse(-rx * 0.38, 0, rx * 0.44, ry * 0.56, 0, 0, TAU);
+    } else {
+      ctx.moveTo(0, 0); ctx.quadraticCurveTo(-rx * 0.7, -ry * 0.85, -rx * 0.78, 0); ctx.quadraticCurveTo(-rx * 0.7, ry * 0.85, 0, 0);
+    }
+    ctx.fill(); ctx.restore();
+
+    ctx.fillStyle = finCol; ctx.globalAlpha = 0.82; ctx.beginPath();
+    ctx.moveTo(-rx * 0.35, -ry * 0.75); ctx.quadraticCurveTo(0, -ry * 1.48, rx * 0.38, -ry * 0.72); ctx.closePath(); ctx.fill();
+    ctx.globalAlpha = 1; ctx.fillStyle = bodyCol; ctx.beginPath(); ctx.ellipse(0, 0, rx, ry, 0, 0, TAU); ctx.fill();
+
+    ctx.save(); ctx.beginPath(); ctx.ellipse(0, 0, rx, ry, 0, 0, TAU); ctx.clip();
+    ctx.fillStyle = sp.accent;
+    if (sp.pat === 'stripe') { ctx.fillRect(-rx * 0.42, -ry, rx * 0.24, ry * 2); ctx.fillRect(rx * 0.08, -ry, rx * 0.22, ry * 2); }
+    else if (sp.pat === 'band') { ctx.fillRect(-rx * 0.85, -ry, rx * 0.48, ry * 2); ctx.fillStyle = '#1b4f8c'; ctx.fillRect(-rx * 0.15, -ry, rx * 0.22, ry * 2); }
+    else if (sp.pat === 'belly') { ctx.beginPath(); ctx.ellipse(0, ry * 0.58, rx * 0.9, ry * 0.55, 0, 0, TAU); ctx.fill(); }
+    else if (sp.pat === 'dots') { for (const [dx, dy, dr] of [[-0.35, -0.15, 0.17], [0.02, 0.16, 0.15], [-0.08, -0.32, 0.13], [-0.52, 0.2, 0.13]]) { ctx.beginPath(); ctx.arc(rx * dx, ry * dy, rx * dr, 0, TAU); ctx.fill(); } }
+    else if (sp.pat === 'crescent') { ctx.strokeStyle = sp.accent; ctx.lineWidth = rx * 0.18; ctx.beginPath(); ctx.arc(-rx * 0.1, 0, ry * 0.72, -0.8, 0.8); ctx.stroke(); ctx.beginPath(); ctx.arc(-rx * 0.5, 0, ry * 0.65, -0.7, 0.7); ctx.stroke(); }
+    else if (sp.pat === 'sparkle') { ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.beginPath(); ctx.ellipse(0, -ry * 0.35, rx * 0.75, ry * 0.35, 0, 0, TAU); ctx.fill(); }
+    ctx.fillStyle = 'rgba(255,255,255,0.28)'; ctx.beginPath(); ctx.ellipse(rx * 0.05, -ry * 0.46, rx * 0.62, ry * 0.26, -0.08, 0, TAU); ctx.fill();
+    ctx.restore();
+
+    ctx.save(); ctx.translate(rx * 0.05, ry * 0.24); ctx.rotate(0.35 + Math.sin(f.tail * 1.1) * 0.35);
+    ctx.fillStyle = finCol; ctx.globalAlpha = 0.85; ctx.beginPath(); ctx.ellipse(-rx * 0.14, ry * 0.16, rx * 0.24, ry * 0.16, -0.4, 0, TAU); ctx.fill(); ctx.restore();
+
+    const ex = rx * 0.46, ey = -ry * 0.14, er = Math.max(2.2, ry * 0.26);
+    if (f.blink > 0) {
+      ctx.strokeStyle = '#231f33'; ctx.lineWidth = Math.max(1.4, er * 0.45); ctx.beginPath(); ctx.moveTo(ex - er, ey); ctx.lineTo(ex + er, ey); ctx.stroke();
+    } else if (f.happy > 0.35) {
+      ctx.strokeStyle = '#231f33'; ctx.lineWidth = Math.max(1.5, er * 0.5); ctx.beginPath(); ctx.arc(ex, ey + er * 0.25, er * 0.85, Math.PI * 1.1, Math.PI * 1.9); ctx.stroke();
+    } else {
+      ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(ex, ey, er * 1.15, 0, TAU); ctx.fill();
+      ctx.fillStyle = '#1f1b2e'; ctx.beginPath(); ctx.arc(ex + er * 0.2, ey, er * 0.72, 0, TAU); ctx.fill();
+      ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(ex + er * 0.42, ey - er * 0.28, er * 0.28, 0, TAU); ctx.fill();
+    }
+    ctx.fillStyle = 'rgba(255,130,165,0.45)'; ctx.beginPath(); ctx.arc(ex - er * 0.4, ey + ry * 0.34, er * 0.65, 0, TAU); ctx.fill();
+    ctx.restore();
+  }
+
+  function drawEffects() {
+    for (const r of ripples) {
+      ctx.save(); ctx.strokeStyle = 'rgba(205,248,255,0.72)'; ctx.globalAlpha = clamp(r.life, 0, 1) * 0.7; ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.ellipse(r.x, r.y, r.r, r.r * 0.48, 0, 0, TAU); ctx.stroke(); ctx.restore();
+    }
+    for (const b of bubbles) {
+      ctx.save(); ctx.translate(b.x, b.y);
+      ctx.fillStyle = b.tint ? 'rgba(255,250,230,0.28)' : 'rgba(210,250,255,0.22)';
+      ctx.strokeStyle = 'rgba(235,253,255,0.78)'; ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.arc(0, 0, b.r, 0, TAU); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,0.85)'; ctx.beginPath(); ctx.ellipse(-b.r * 0.32, -b.r * 0.32, b.r * 0.28, b.r * 0.16, -0.6, 0, TAU); ctx.fill();
+      ctx.restore();
+    }
+    for (const fm of foams) {
+      const fy = getSurfaceY(fm.x), rad = fm.r * (0.45 + 0.55 * clamp(fm.life / fm.max, 0, 1));
+      ctx.save(); ctx.globalAlpha = clamp(fm.life / 4, 0, 1) * 0.78;
+      ctx.fillStyle = 'rgba(240,253,255,0.52)'; ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 1.3;
+      ctx.beginPath(); ctx.arc(fm.x, fy - rad * 0.25, rad, 0, TAU); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(fm.x - rad * 0.3, fy - rad * 0.5, rad * 0.22, 0, TAU); ctx.fill();
+      ctx.restore();
+    }
+    ctx.fillStyle = 'rgba(225,252,255,0.88)';
+    for (const d of droplets) { ctx.beginPath(); ctx.arc(d.x, d.y, d.r, 0, TAU); ctx.fill(); }
+    for (const s of sparkles) {
+      ctx.save(); ctx.globalAlpha = clamp(s.life / 0.45, 0, 1);
+      if (s.heart) drawHeart(s.x, s.y, s.r, s.col); else drawStar(s.x, s.y, s.r, s.col, s.rot);
+      ctx.restore();
+    }
+  }
+
+  function loop(ts) {
+    if (!lastT) lastT = ts;
+    const dt = Math.min((ts - lastT) / 1000, 0.05);
+    lastT = ts;
+    update(dt);
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    drawSkyAndOcean();
+    for (let i = 0; i < fishes.length; i++) drawFish(fishes[i]);
+    drawEffects();
+    requestAnimationFrame(loop);
+  }
+
+  window.addEventListener('resize', resize);
+  resize();
+  initSeabed();
+  createFish(W * 0.47, lerp(surfaceBaseY, seabedY, 0.48), nextSpecies(), false);
+  createFish(W * 0.54, lerp(surfaceBaseY, seabedY, 0.52), nextSpecies(), false);
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
