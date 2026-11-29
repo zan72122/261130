@@ -1,0 +1,635 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>🌸</title>
+<style>
+html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#aee4ff;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+canvas{display:block;width:100%;height:100%;touch-action:none}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+(() => {
+  'use strict';
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const TAU = Math.PI * 2;
+  let W = 1024, H = 768, DPR = 1, groundY = 660;
+
+  function resize() {
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth; H = window.innerHeight;
+    canvas.width = Math.round(W * DPR); canvas.height = Math.round(H * DPR);
+    groundY = H * 0.855;
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  const circ = (x, y, r, col) => { if (col) ctx.fillStyle = col; ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill(); };
+  const ell = (x, y, rx, ry, rot, col) => { if (col) ctx.fillStyle = col; ctx.beginPath(); ctx.ellipse(x, y, rx, ry, rot, 0, TAU); ctx.fill(); };
+
+  // --- WebAudio (gentle organic timbres, unlocked on first tap) ---
+  let ac = null;
+  const SCALE = [261.63,293.66,329.63,392,440,523.25,587.33,659.25,783.99,880,1046.5,1174.66,1318.51,1567.98,1760];
+  function unlockAudio() {
+    if (!ac) { const C = window.AudioContext || window.webkitAudioContext; if (C) ac = new C(); }
+    if (ac && ac.state === 'suspended') ac.resume();
+  }
+  function tone(freq, type, dur, vol, delay = 0, slide = 0) {
+    if (!ac || ac.state !== 'running') return;
+    const t = ac.currentTime + delay, o = ac.createOscillator(), g = ac.createGain();
+    o.type = type; o.frequency.setValueAtTime(freq, t);
+    if (slide > 0) o.frequency.exponentialRampToValueAtTime(slide, t + dur * 0.6);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(vol, t + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + dur + 0.02);
+  }
+  function noteFreq(n) {
+    const idx = Math.min(n, SCALE.length - 1), extra = Math.max(0, n - (SCALE.length - 1));
+    return SCALE[idx] * Math.pow(2, (extra % 7) * 0.045);
+  }
+  function playBloom(kind, n) {
+    const f = noteFreq(n);
+    tone(135, 'triangle', 0.08, 0.13, 0, 68);
+    tone(f * 0.65, 'sine', 0.08, 0.12, 0, f * 1.18);
+    if (kind === 'round') { tone(f, 'sine', 0.36, 0.17, 0.02); tone(f * 2, 'triangle', 0.18, 0.05, 0.03); }
+    else if (kind === 'star') { tone(f, 'triangle', 0.44, 0.14, 0.01); tone(f * 1.5, 'sine', 0.34, 0.08, 0.04); tone(f * 2, 'sine', 0.25, 0.06, 0.08); }
+    else if (kind === 'tulip') { tone(f, 'triangle', 0.32, 0.16, 0.01, f * 1.02); tone(f * 0.5, 'sine', 0.28, 0.08, 0.01); }
+    else if (kind === 'sunflower') { tone(f, 'sine', 0.4, 0.16, 0.01); tone(f * 1.25, 'triangle', 0.32, 0.09, 0.03); }
+    else if (kind === 'suzuran') { [1.25, 1.5, 2].forEach((m, i) => tone(f * m, 'sine', 0.3, 0.1, 0.01 + i * 0.05)); }
+    else if (kind === 'rainbow') { [1, 1.25, 1.5, 2].forEach((m, i) => tone(f * m, 'sine', 0.42, 0.11, i * 0.045)); }
+    else { tone(f, 'sine', 0.38, 0.15, 0.01); tone(f * 1.5, 'triangle', 0.24, 0.07, 0.04); }
+  }
+  const playDew = () => { const b = 680 + Math.random() * 260; tone(b, 'sine', 0.09, 0.045, 0, b * 1.55); };
+  const playFlutter = () => { for (let i = 0; i < 3; i++) tone(900 + i * 190 + Math.random() * 70, 'sine', 0.08, 0.032, i * 0.045); };
+  const playChirp = () => { tone(620, 'sine', 0.11, 0.1, 0, 960); tone(840, 'sine', 0.13, 0.09, 0.08, 1180); };
+
+  // --- 7 Distinct Flower Species (shuffled bag, never immediate repeats) ---
+  const SPECIES = [
+    { kind: 'round',     colors: ['#ff8fb8','#ffb3cf','#ff9e7d','#f59ee8'], center: '#ffe066' },
+    { kind: 'star',      colors: ['#74c7ff','#9be2ff','#ffe26a','#a7b5ff'], center: '#fff9d6' },
+    { kind: 'tulip',     colors: ['#ff5d73','#ff8c42','#ff6fa5','#ffd147'], center: '#fff0a6' },
+    { kind: 'sunflower', colors: ['#ffd43b','#ffbe2e','#ffa929'],           center: '#7a4b2a' },
+    { kind: 'suzuran',   colors: ['#ffffff','#f2fbff','#fff7fb'],           center: '#d6f5c9' },
+    { kind: 'rainbow',   colors: ['#ff6b9d','#ffb347','#ffe853','#6ce5a3','#66c7ff','#b388ff'], center: '#ffffff' },
+    { kind: 'cosmos',    colors: ['#c58cff','#ff94d2','#70e4d4','#ffa8a8'], center: '#ffe875' }
+  ];
+  let bag = [], lastKind = '';
+  function nextSpecies() {
+    if (!bag.length) {
+      bag = SPECIES.slice();
+      for (let i = bag.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [bag[i], bag[j]] = [bag[j], bag[i]]; }
+      if (bag[bag.length - 1].kind === lastKind) [bag[0], bag[bag.length - 1]] = [bag[bag.length - 1], bag[0]];
+    }
+    const sp = bag.pop(); lastKind = sp.kind; return sp;
+  }
+
+  // --- World State ---
+  const flowers = [], fallingPetals = [], settledPetals = [], dewdrops = [], wetSpots = [];
+  const particles = [], crumbs = [], ripples = [], butterflies = [], bees = [], clouds = [], windTrails = [];
+  for (let i = 0; i < 18; i++) {
+    const hi = i >= 6;
+    clouds.push({
+      x: (Math.random() - 0.5) * 2600,
+      y: hi ? 880 + Math.random() * 1450 : 420 + Math.random() * 440,
+      s: (hi ? 1.15 : 0.72) + Math.random() * 0.72,
+      speed: (hi ? 14 : 9) + Math.random() * 12,
+      layer: hi ? 1 : 0, seed: Math.random() * 10
+    });
+  }
+
+  let time = 0, camScale = 1, sway = 0, swayVel = 0;
+  let moundSquash = 0, moundSquashVel = 0, stemTip = 42, stemTipVel = 0;
+  let firstTap = false, petalTimer = 1.8, dewTimer = 1.6, moteTimer = 0.4, celebGlow = 0;
+
+  const bunny = { x: -152, y: 0, vy: 0, clap: 0, happy: 0, earL: 0, earR: 0, earVL: 0, earVR: 0, blink: 0, nextBlink: 2.5, look: 0.25, idle: 4 };
+  const chick = { active: false, x: 420, targetX: 158, y: 0, vy: 0, happy: 0, wing: 0 };
+
+  const toWorld = (sx, sy) => ({ x: (sx - W * 0.5) / camScale, y: (groundY - sy) / camScale });
+  const toScreen = (wx, wy) => ({ x: W * 0.5 + wx * camScale, y: groundY - wy * camScale });
+  const moundHeightAt = (x) => Math.abs(x) < 168 ? Math.cos((x / 168) * Math.PI * 0.5) * 44 : 0;
+  const stemX = (h, t = time) => sway * Math.pow(Math.max(0, h), 1.38) * 0.0023 + Math.sin(t * 2.1 - h * 0.012) * Math.min(h * 0.035, 18) + Math.sin(h * 0.015) * 14;
+
+  // --- Spawners ---
+  function spawnSparkles(wx, wy, n, rainbow = false, spd = 115) {
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * TAU, v = (0.35 + Math.random() * 0.85) * spd;
+      particles.push({
+        x: wx, y: wy, vx: Math.cos(a) * v, vy: Math.sin(a) * v + 30, r: 4 + Math.random() * 6,
+        color: rainbow ? `hsl(${Math.random() * 360},95%,68%)` : (Math.random() < 0.5 ? '#fff7a8' : '#fff'),
+        life: 0.55 + Math.random() * 0.5, maxLife: 1.05, kind: Math.random() < 0.6 ? 'star' : 'dot', rot: Math.random() * 6
+      });
+    }
+  }
+  const spawnHeart = (wx, wy) => particles.push({
+    x: wx + (Math.random() - 0.5) * 24, y: wy, vx: (Math.random() - 0.5) * 28, vy: 58 + Math.random() * 34,
+    r: 8 + Math.random() * 5, color: Math.random() < 0.5 ? '#ff7eb6' : '#ff5c8d', life: 1.15, maxLife: 1.15, kind: 'heart', rot: (Math.random() - 0.5) * 0.4
+  });
+  const spawnPetal = (wx, wy, color, boost = 1) => fallingPetals.push({
+    x: wx + (Math.random() - 0.5) * 20, y: wy + (Math.random() - 0.5) * 10,
+    vx: (Math.random() - 0.5) * 55 * boost, vy: (25 + Math.random() * 45) * boost,
+    rot: Math.random() * TAU, vr: (Math.random() - 0.5) * 4, phase: Math.random() * TAU, size: 6 + Math.random() * 5, color
+  });
+  function spawnButterfly(targetY) {
+    const side = Math.random() < 0.5 ? -1 : 1;
+    butterflies.push({
+      x: side * (360 + Math.random() * 260), y: Math.max(120, targetY + (Math.random() - 0.4) * 220),
+      vx: -side * 40, vy: 10, hue: (Math.random() * 360) | 0, wing: Math.random() * TAU,
+      size: 13 + Math.random() * 6, target: -1, perch: 0, retarget: 0.5 + Math.random() * 1.4
+    });
+    playFlutter();
+  }
+  function spawnBee(targetY) {
+    const side = Math.random() < 0.5 ? -1 : 1;
+    bees.push({
+      x: side * (320 + Math.random() * 240), y: Math.max(180, targetY + (Math.random() - 0.5) * 300),
+      angle: Math.random() * TAU, orbitR: 90 + Math.random() * 170, orbitH: Math.max(140, targetY * (0.45 + Math.random() * 0.55)),
+      speed: (1.2 + Math.random() * 1.1) * (Math.random() < 0.5 ? 1 : -1), wing: Math.random() * TAU, size: 11 + Math.random() * 3
+    });
+  }
+  const dropDew = (fl) => { dewdrops.push({ x: stemX(fl.h - 14) + fl.leafSide * 32, y: fl.h - 16, vx: fl.leafSide * 14, vy: -8, r: 4.5 }); fl.dew = 0; };
+
+  function bloomFlower() {
+    firstTap = true;
+    const idx = flowers.length, sp = nextSpecies();
+    const color = sp.colors[(Math.random() * sp.colors.length) | 0];
+    const h = idx === 0 ? 102 : flowers[idx - 1].h + 48 + Math.random() * 8;
+    const side = idx === 0 ? 0 : (idx % 2 === 1 ? -1 : 1);
+    const offsetX = idx === 0 ? 0 : side * (16 + Math.random() * 18);
+    const fl = {
+      idx, h, offsetX, kind: sp.kind, color, center: sp.center, palette: sp.colors,
+      size: (sp.kind === 'sunflower' ? 35 : sp.kind === 'rainbow' ? 36 : 31) + Math.random() * 5,
+      scale: 0.05, scaleV: 9.5, nod: (Math.random() - 0.5) * 0.7, nodV: 0, bell: 0.5, bellV: 0,
+      leafSide: idx % 2 === 0 ? 1 : -1, leafScale: 0.05, dew: Math.random() < 0.58 ? 0.15 : 0, rot: (Math.random() - 0.5) * 0.34
+    };
+    flowers.push(fl);
+
+    moundSquashVel = -6.8; swayVel += (Math.random() - 0.5) * 1.4 + side * 0.45; stemTipVel += 120;
+    ripples.push({ r: 40, maxR: 185, life: 0.55, maxLife: 0.55, color: fl.kind === 'rainbow' ? '#fff3a0' : color });
+    playBloom(fl.kind, idx);
+
+    const tipX = stemX(h) + offsetX;
+    spawnSparkles(tipX, h, fl.kind === 'rainbow' ? 18 : 10, fl.kind === 'rainbow', 135);
+    for (let i = 0; i < 3; i++) spawnPetal(tipX, h, color, 1.15);
+    for (let i = 0; i < 5; i++) {
+      const a = Math.PI * (0.18 + Math.random() * 0.64), v = 90 + Math.random() * 135;
+      crumbs.push({ x: (Math.random() - 0.5) * 95, y: 18, vx: Math.cos(a) * v * (Math.random() < 0.5 ? 1 : -1), vy: Math.sin(a) * v, r: 3 + Math.random() * 3.8, color: Math.random() < 0.5 ? '#7c4e2d' : '#9c663d', life: 0.9 + Math.random() * 0.4 });
+    }
+
+    bunny.happy = 1.6; bunny.clap = 1.4;
+    if (bunny.y <= 1) bunny.vy = idx >= 19 ? 250 : 175;
+    bunny.earVL += 7; bunny.earVR -= 7;
+    if (idx % 2 === 0 || idx >= 19) spawnHeart(bunny.x, 78);
+    if (flowers.length >= 10) {
+      chick.active = true; chick.happy = 1.5;
+      if (chick.y <= 1) chick.vy = 165;
+      if (idx >= 19) spawnHeart(chick.x, 52);
+    }
+
+    const c = flowers.length;
+    if (c === 2 || c === 5 || c === 9 || c === 14 || c === 18 || c === 20 || (c > 20 && c % 3 === 0 && butterflies.length < 16)) spawnButterfly(h);
+    if ((c === 11 || c === 16 || c === 20 || (c > 20 && c % 3 === 1)) && bees.length < 10) spawnBee(h);
+    if (c === 20) { celebGlow = 1; spawnSparkles(tipX, h, 28, true, 220); for (let i = 0; i < 3; i++) { spawnButterfly(h); spawnBee(h); } }
+  }
+
+  // --- Pointer Input (zero missed taps + gentle drag breeze) ---
+  const pointers = new Map();
+  canvas.addEventListener('pointerdown', (e) => {
+    e.preventDefault(); unlockAudio();
+    const rect = canvas.getBoundingClientRect(), sx = e.clientX - rect.left, sy = e.clientY - rect.top, w = toWorld(sx, sy);
+    pointers.set(e.pointerId, { lx: sx, ly: sy });
+
+    const mc = toScreen(0, 26), rx = Math.max(185 * camScale, 130), ry = Math.max(110 * camScale, 95);
+    if (((sx - mc.x) / rx) ** 2 + ((sy - mc.y) / ry) ** 2 <= 1.08) { bloomFlower(); return; }
+
+    const bp = toScreen(bunny.x, bunny.y + 42);
+    if (Math.hypot(sx - bp.x, sy - bp.y) < Math.max(58 * camScale, 48)) {
+      bunny.happy = 2; bunny.clap = 1.8; bunny.vy = 230; bunny.earVL += 9; bunny.earVR -= 9;
+      playChirp(); spawnHeart(bunny.x, bunny.y + 85); spawnHeart(bunny.x + 16, bunny.y + 74); spawnSparkles(bunny.x, bunny.y + 50, 8, true, 90); return;
+    }
+    if (chick.active) {
+      const cp = toScreen(chick.x, chick.y + 24);
+      if (Math.hypot(sx - cp.x, sy - cp.y) < Math.max(44 * camScale, 42)) {
+        chick.happy = 1.8; chick.vy = 210; tone(1040, 'sine', 0.1, 0.09, 0, 1420); spawnHeart(chick.x, chick.y + 54); return;
+      }
+    }
+    for (let i = flowers.length - 1; i >= 0; i--) {
+      const fl = flowers[i], fx = stemX(fl.h) + fl.offsetX, fp = toScreen(fx, fl.h);
+      if (Math.hypot(sx - fp.x, sy - fp.y) < Math.max((fl.size + 14) * camScale, 36)) {
+        fl.nodV += (Math.random() < 0.5 ? -1 : 1) * 8; fl.scaleV += 4.5; fl.bellV += 7;
+        playBloom(fl.kind, fl.idx); spawnSparkles(fx, fl.h, 8, fl.kind === 'rainbow', 90);
+        for (let k = 0; k < 3; k++) spawnPetal(fx, fl.h, fl.color, 1);
+        if (fl.dew > 0.35) dropDew(fl);
+        return;
+      }
+    }
+    if (sy > H * 0.74 && Math.abs(sx - W * 0.5) < Math.max(220 * camScale, 155)) bloomFlower();
+    else { spawnSparkles(w.x, Math.max(20, w.y), 7, true, 75); swayVel += w.x > 0 ? 0.55 : -0.55; tone(580 + Math.random() * 340, 'sine', 0.16, 0.05); }
+  }, { passive: false });
+
+  canvas.addEventListener('pointermove', (e) => {
+    const p = pointers.get(e.pointerId); if (!p) return;
+    const rect = canvas.getBoundingClientRect(), sx = e.clientX - rect.left, sy = e.clientY - rect.top;
+    const dx = sx - p.lx, dy = sy - p.ly; p.lx = sx; p.ly = sy;
+    if (Math.hypot(dx, dy) > 2) {
+      swayVel += dx * 0.015;
+      const w = toWorld(sx, sy);
+      windTrails.push({ x: w.x, y: w.y, vx: dx * 1.4, vy: -dy * 1.4, life: 0.45, maxLife: 0.45 });
+      if (Math.random() < 0.3 && flowers.length) {
+        const fl = flowers[(Math.random() * flowers.length) | 0];
+        spawnPetal(stemX(fl.h) + fl.offsetX, fl.h, fl.color, 0.8);
+      }
+    }
+  }, { passive: false });
+  const endPtr = (e) => pointers.delete(e.pointerId);
+  canvas.addEventListener('pointerup', endPtr);
+  canvas.addEventListener('pointercancel', endPtr);
+
+  // --- Continuous Physics Simulation ---
+  function update(dt) {
+    time += dt;
+    const topH = flowers.length ? flowers[flowers.length - 1].h : 48;
+    const availH = groundY - H * 0.11, needH = Math.max(390, topH + 140);
+    camScale += (Math.min(1, availH / needH) - camScale) * (1 - Math.exp(-3.6 * dt));
+
+    const targetTip = flowers.length ? flowers[flowers.length - 1].h : 42;
+    stemTipVel = (stemTipVel + (targetTip - stemTip) * 58 * dt) * Math.exp(-7.5 * dt);
+    stemTip += stemTipVel * dt;
+
+    const gust = Math.sin(time * 0.72) * 0.48 + Math.sin(time * 1.85) * 0.25 + Math.sin(time * 0.29) * 0.35;
+    swayVel = (swayVel + (gust - sway * 3.8) * dt) * Math.exp(-1.9 * dt); sway += swayVel * dt;
+    moundSquashVel = (moundSquashVel - moundSquash * 65 * dt) * Math.exp(-8.5 * dt); moundSquash += moundSquashVel * dt;
+    if (celebGlow > 0) celebGlow = Math.max(0, celebGlow - dt * 0.25);
+
+    for (const fl of flowers) {
+      fl.scaleV = (fl.scaleV + (1 - fl.scale) * 52 * dt) * Math.exp(-6.5 * dt); fl.scale += fl.scaleV * dt;
+      fl.leafScale += (1 - fl.leafScale) * (1 - Math.exp(-7 * dt));
+      fl.nodV = (fl.nodV + (-fl.nod * 26 + gust * 0.8) * dt) * Math.exp(-3.2 * dt); fl.nod += fl.nodV * dt;
+      if (fl.kind === 'suzuran') { fl.bellV = (fl.bellV + (-fl.bell * 18 + swayVel * 1.4) * dt) * Math.exp(-2.2 * dt); fl.bell += fl.bellV * dt; }
+      if (fl.dew > 0) { fl.dew += dt * 0.088; if (fl.dew >= 1) dropDew(fl); }
+    }
+
+    if ((dewTimer -= dt) <= 0 && flowers.length) {
+      dewTimer = Math.max(0.55, 2.2 - flowers.length * 0.06) + Math.random() * 1.2;
+      const fl = flowers[(Math.random() * flowers.length) | 0];
+      if (fl.dew === 0) fl.dew = 0.06;
+    }
+    if ((petalTimer -= dt) <= 0 && flowers.length) {
+      petalTimer = Math.max(0.42, 1.9 - flowers.length * 0.05) + Math.random() * 1.1;
+      const fl = flowers[(Math.random() * flowers.length) | 0];
+      const col = fl.kind === 'rainbow' ? fl.palette[(Math.random() * fl.palette.length) | 0] : fl.color;
+      spawnPetal(stemX(fl.h) + fl.offsetX, fl.h, col, 0.7);
+    }
+    if ((moteTimer -= dt) <= 0) {
+      moteTimer = 0.38 + Math.random() * 0.45;
+      particles.push({ x: (Math.random() - 0.5) * (W / camScale) * 0.9, y: 20 + Math.random() * needH * 0.85, vx: 10 + Math.random() * 18, vy: 12 + Math.random() * 18, r: 2.2 + Math.random() * 2.5, color: '#fffbe0', life: 3.4, maxLife: 3.4, kind: 'mote', rot: 0 });
+    }
+
+    for (let i = fallingPetals.length - 1; i >= 0; i--) {
+      const p = fallingPetals[i]; p.phase += dt * 3.4;
+      p.vx += (gust * 28 + Math.sin(p.phase) * 32 - p.vx * 1.6) * dt; p.vy += (-58 - p.vy * 1.1) * dt;
+      p.x += p.vx * dt; p.y += p.vy * dt; p.rot += p.vr * dt;
+      const mh = moundHeightAt(p.x);
+      if (p.y <= mh - 4) {
+        settledPetals.push({ x: p.x, y: mh - 4 + (Math.random() - 0.5) * 8, rot: p.rot, size: p.size, color: p.color });
+        if (settledPetals.length > 260) settledPetals.shift();
+        fallingPetals.splice(i, 1);
+      }
+    }
+    for (let i = dewdrops.length - 1; i >= 0; i--) {
+      const d = dewdrops[i]; d.vy -= 440 * dt; d.x += d.vx * dt; d.y += d.vy * dt;
+      const mh = moundHeightAt(d.x);
+      if (d.y <= mh) {
+        playDew();
+        wetSpots.push({ x: d.x, y: mh - 4, r: 5, maxR: 16 + Math.random() * 13, life: 28 });
+        if (wetSpots.length > 28) wetSpots.shift();
+        for (let k = 0; k < 5; k++) {
+          const a = Math.PI * (0.15 + Math.random() * 0.7);
+          particles.push({ x: d.x, y: mh + 2, vx: Math.cos(a) * (40 + Math.random() * 55), vy: Math.sin(a) * (55 + Math.random() * 55), r: 2.6, color: '#c4f1ff', life: 0.42, maxLife: 0.42, kind: 'drop', rot: 0 });
+        }
+        dewdrops.splice(i, 1);
+      }
+    }
+    for (let i = wetSpots.length - 1; i >= 0; i--) { const ws = wetSpots[i]; ws.r += (ws.maxR - ws.r) * (1 - Math.exp(-1.8 * dt)); if ((ws.life -= dt) <= 0) wetSpots.splice(i, 1); }
+    for (let i = crumbs.length - 1; i >= 0; i--) { const c = crumbs[i]; c.vy -= 520 * dt; c.x += c.vx * dt; c.y += c.vy * dt; if (c.y < 0) { c.y = 0; c.vy *= -0.25; c.vx *= 0.6; } if ((c.life -= dt) <= 0) crumbs.splice(i, 1); }
+    for (let i = ripples.length - 1; i >= 0; i--) { const rp = ripples[i]; rp.r += (rp.maxR - rp.r) * (1 - Math.exp(-6 * dt)); if ((rp.life -= dt) <= 0) ripples.splice(i, 1); }
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i]; p.life -= dt;
+      if (p.kind === 'drop') p.vy -= 320 * dt;
+      else if (p.kind === 'star' || p.kind === 'dot') { p.vx *= Math.exp(-2.2 * dt); p.vy *= Math.exp(-2.2 * dt); }
+      else if (p.kind === 'heart') p.x += Math.sin(time * 5 + i) * 14 * dt;
+      p.x += p.vx * dt; p.y += p.vy * dt; p.rot += dt * 3;
+      if (p.life <= 0) particles.splice(i, 1);
+    }
+    for (let i = windTrails.length - 1; i >= 0; i--) { const tr = windTrails[i]; tr.x += tr.vx * dt * 0.4; tr.y += tr.vy * dt * 0.4; if ((tr.life -= dt) <= 0) windTrails.splice(i, 1); }
+
+    const halfSpan = Math.max(1300, (W / camScale) * 0.9);
+    for (const c of clouds) { c.x += (c.speed + gust * 8) * dt; if (c.x > halfSpan) c.x = -halfSpan; else if (c.x < -halfSpan) c.x = halfSpan; }
+
+    for (const b of butterflies) {
+      b.wing += dt * (b.perch > 0 ? 5.5 : 18);
+      if (b.perch > 0 && b.target >= 0 && b.target < flowers.length) {
+        const fl = flowers[b.target]; b.x = stemX(fl.h) + fl.offsetX + 10; b.y = fl.h + 18;
+        if ((b.perch -= dt) <= 0) { b.vy = 60; b.vx = (Math.random() < 0.5 ? -1 : 1) * 75; b.target = -1; b.retarget = 2 + Math.random() * 2.5; }
+        continue;
+      }
+      if ((b.retarget -= dt) <= 0 && flowers.length) { b.target = (Math.random() * flowers.length) | 0; b.retarget = 3.5 + Math.random() * 3; }
+      let tx = Math.sin(time * 0.6 + b.hue) * 240, ty = Math.max(120, topH * 0.65 + Math.cos(time * 0.8 + b.hue) * 140);
+      if (b.target >= 0 && b.target < flowers.length) {
+        const fl = flowers[b.target]; tx = stemX(fl.h) + fl.offsetX + 10; ty = fl.h + 18;
+        if (Math.hypot(tx - b.x, ty - b.y) < 18) { b.perch = 1.8 + Math.random() * 2.4; fl.nodV += 2.6; continue; }
+      }
+      b.vx += ((tx - b.x) * 1.4 - b.vx * 1.8) * dt; b.vy += ((ty - b.y) * 1.4 + Math.sin(time * 5 + b.hue) * 35 - b.vy * 1.8) * dt;
+      b.x += b.vx * dt; b.y += b.vy * dt;
+    }
+    for (const bee of bees) {
+      bee.angle += bee.speed * dt; bee.wing += dt * 48;
+      const th = Math.min(topH, bee.orbitH);
+      bee.x += (stemX(th) + Math.cos(bee.angle) * bee.orbitR - bee.x) * (1 - Math.exp(-3.2 * dt));
+      bee.y += (th + Math.sin(bee.angle * 2) * 45 - bee.y) * (1 - Math.exp(-3.2 * dt));
+    }
+
+    bunny.vy -= 680 * dt; bunny.y = Math.max(0, bunny.y + bunny.vy * dt); if (bunny.y === 0) bunny.vy = 0;
+    bunny.happy = Math.max(0, bunny.happy - dt); bunny.clap = Math.max(0, bunny.clap - dt);
+    bunny.earVL = (bunny.earVL + (-bunny.earL * 42 + gust * 1.2) * dt) * Math.exp(-5.5 * dt); bunny.earL += bunny.earVL * dt;
+    bunny.earVR = (bunny.earVR + (-bunny.earR * 42 - gust * 1.2) * dt) * Math.exp(-5.5 * dt); bunny.earR += bunny.earVR * dt;
+    bunny.look += (Math.atan2(Math.max(40, topH - 40), Math.abs(bunny.x)) - bunny.look) * (1 - Math.exp(-4 * dt));
+    if ((bunny.nextBlink -= dt) <= 0) { bunny.blink = 0.14; bunny.nextBlink = 2.4 + Math.random() * 3.2; }
+    bunny.blink = Math.max(0, bunny.blink - dt);
+    if ((bunny.idle -= dt) <= 0) {
+      bunny.idle = 3.8 + Math.random() * 3.5;
+      if (bunny.y <= 1) bunny.vy = flowers.length >= 20 ? 190 : 110;
+      bunny.earVL += 5;
+      if (flowers.length >= 20) { bunny.happy = 1.2; bunny.clap = 1; spawnHeart(bunny.x, 78); }
+    }
+    if (chick.active) {
+      chick.x += (chick.targetX - chick.x) * (1 - Math.exp(-2.8 * dt));
+      chick.vy -= 660 * dt; chick.y = Math.max(0, chick.y + chick.vy * dt); if (chick.y === 0) chick.vy = 0;
+      chick.happy = Math.max(0, chick.happy - dt); chick.wing = Math.sin(time * (chick.happy > 0 ? 24 : 5));
+      if (Math.random() < dt * 0.28 && chick.y <= 1) chick.vy = 115;
+    }
+  }
+
+  // --- Drawing ---
+  function drawCloud(x, y, s, seed) {
+    ctx.save(); ctx.translate(x, -y); ctx.scale(s, s);
+    const puffs = [[-48,6,30],[0,-8,40],[48,6,32],[-22,-4,34],[26,-2,34]];
+    for (const [px, py, pr] of puffs) circ(px, py + 5, pr, 'rgba(215,236,255,0.85)');
+    for (const [px, py, pr] of puffs) circ(px, py + Math.sin(time * 0.7 + seed + px) * 1.5, pr * 0.96, 'rgba(255,254,250,0.94)');
+    ctx.restore();
+  }
+
+  function drawRainbow(alpha) {
+    if (alpha <= 0.01) return;
+    ctx.save(); ctx.translate(0, -1080); ctx.lineCap = 'round';
+    ['#ff7aa2','#ffb347','#fff066','#7ce8a4','#75d0ff','#b993ff'].forEach((c, i) => {
+      ctx.strokeStyle = c; ctx.globalAlpha = alpha * 0.28; ctx.lineWidth = 22;
+      ctx.beginPath(); ctx.arc(0, 320, 660 - i * 22, Math.PI * 1.12, Math.PI * 1.88); ctx.stroke();
+    });
+    ctx.restore();
+  }
+
+  function drawLeaf(x, y, side, scale, dew) {
+    ctx.save(); ctx.translate(x, -y); ctx.scale(side * scale, scale); ctx.rotate(-0.28 + sway * 0.08);
+    const g = ctx.createLinearGradient(0, 0, 38, -12); g.addColorStop(0, '#52b85c'); g.addColorStop(1, '#8ce06c');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(0, 0); ctx.quadraticCurveTo(18, -18, 40, -6); ctx.quadraticCurveTo(20, 12, 0, 0); ctx.fill();
+    ctx.strokeStyle = 'rgba(235,255,210,0.65)'; ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.moveTo(3, -1); ctx.quadraticCurveTo(18, -5, 34, -5); ctx.stroke();
+    if (dew > 0.05) {
+      const dr = 1.6 + dew * 3.8, dx = 12 + dew * 26, dy = -3 + dew * 7;
+      circ(dx, dy, dr, 'rgba(165,235,255,0.88)'); circ(dx - dr * 0.3, dy - dr * 0.3, dr * 0.36, '#fff');
+    }
+    ctx.restore();
+  }
+
+  function drawFlower(fl) {
+    ctx.save(); ctx.translate(stemX(fl.h) + fl.offsetX, -fl.h); ctx.rotate(fl.rot + fl.nod * 0.35 + sway * 0.08); ctx.scale(fl.scale, fl.scale);
+    const r = fl.size;
+    if (fl.kind === 'round') {
+      for (let i = 0; i < 6; i++) {
+        ctx.save(); ctx.rotate((i / 6) * TAU); ctx.globalAlpha = 0.92;
+        ell(0, -r * 0.56, r * 0.38, r * 0.48, 0, fl.color);
+        ell(-r * 0.06, -r * 0.64, r * 0.16, r * 0.24, 0, 'rgba(255,255,255,0.32)'); ctx.restore();
+      }
+      ctx.globalAlpha = 1; circ(0, 0, r * 0.34, fl.center); circ(-r * 0.09, -r * 0.09, r * 0.12, 'rgba(255,255,255,0.5)');
+    } else if (fl.kind === 'star') {
+      for (const [mul, col] of [[1.1, fl.color], [0.64, 'rgba(255,255,255,0.45)']]) {
+        ctx.fillStyle = col; ctx.beginPath();
+        for (let i = 0; i < 10; i++) { const a = (i / 10) * TAU - Math.PI / 2, rad = (i % 2 === 0 ? r : r * 0.38) * mul; i ? ctx.lineTo(Math.cos(a) * rad, Math.sin(a) * rad) : ctx.moveTo(Math.cos(a) * rad, Math.sin(a) * rad); }
+        ctx.closePath(); ctx.fill();
+      }
+      circ(0, 0, r * 0.24, fl.center);
+    } else if (fl.kind === 'tulip') {
+      ell(-r * 0.34, -r * 0.15, r * 0.36, r * 0.62, -0.28, fl.color); ell(r * 0.34, -r * 0.15, r * 0.36, r * 0.62, 0.28, fl.color);
+      ell(0, -r * 0.22, r * 0.4, r * 0.68, 0, fl.color); ell(-r * 0.12, -r * 0.32, r * 0.14, r * 0.36, -0.1, 'rgba(255,255,255,0.34)');
+      ctx.fillStyle = '#5ec464'; ctx.beginPath(); ctx.arc(0, r * 0.38, r * 0.22, Math.PI, TAU); ctx.fill();
+    } else if (fl.kind === 'sunflower') {
+      for (let i = 0; i < 14; i++) { ctx.save(); ctx.rotate((i / 14) * TAU); ell(0, -r * 0.72, r * 0.18, r * 0.42, 0, i % 2 === 0 ? '#ffd43b' : '#ffae2b'); ctx.restore(); }
+      circ(0, 0, r * 0.44, '#7a4b2a');
+      for (let i = 0; i < 8; i++) { const a = (i / 8) * TAU; circ(Math.cos(a) * r * 0.22, Math.sin(a) * r * 0.22, 2.2, '#a86f43'); }
+    } else if (fl.kind === 'suzuran') {
+      ctx.strokeStyle = '#5cc264'; ctx.lineWidth = 4; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(-r * 0.4, r * 0.25); ctx.quadraticCurveTo(0, -r * 0.72, r * 0.75, -r * 0.12); ctx.stroke();
+      for (const [bx, by, bs] of [[-r * 0.08, -r * 0.34, 0.95], [r * 0.3, -r * 0.36, 1.05], [r * 0.68, -r * 0.12, 0.88]]) {
+        ctx.save(); ctx.translate(bx, by); ctx.rotate(fl.bell * 0.45); ctx.scale(bs, bs);
+        ctx.fillStyle = 'rgba(255,255,255,0.96)'; ctx.strokeStyle = 'rgba(155,215,230,0.65)'; ctx.lineWidth = 1.6;
+        ctx.beginPath(); ctx.moveTo(-11, 14); ctx.quadraticCurveTo(-12, -2, 0, -2); ctx.quadraticCurveTo(12, -2, 11, 14);
+        ctx.quadraticCurveTo(5, 19, 0, 14); ctx.quadraticCurveTo(-5, 19, -11, 14); ctx.fill(); ctx.stroke();
+        circ(0, -1, 4, '#c8f2b8'); ctx.restore();
+      }
+    } else if (fl.kind === 'rainbow') {
+      fl.palette.forEach((col, i) => {
+        ctx.save(); ctx.rotate((i / fl.palette.length) * TAU + time * 0.35); ctx.globalAlpha = 0.92;
+        ell(0, -r * 0.58, r * 0.33, r * 0.48, 0, col); ell(-r * 0.05, -r * 0.65, r * 0.13, r * 0.22, 0, 'rgba(255,255,255,0.38)'); ctx.restore();
+      });
+      ctx.globalAlpha = 1;
+      const g = ctx.createRadialGradient(0, 0, 2, 0, 0, r * 0.38); g.addColorStop(0, '#fff'); g.addColorStop(1, '#fff099');
+      circ(0, 0, r * 0.36, g);
+    } else {
+      for (let i = 0; i < 8; i++) {
+        ctx.save(); ctx.rotate((i / 8) * TAU); ctx.fillStyle = fl.color; ctx.globalAlpha = 0.86;
+        ctx.beginPath(); ctx.moveTo(0, 0); ctx.quadraticCurveTo(-r * 0.34, -r * 0.72, -r * 0.12, -r * 0.96);
+        ctx.lineTo(0, -r * 0.82); ctx.lineTo(r * 0.12, -r * 0.96); ctx.quadraticCurveTo(r * 0.34, -r * 0.72, 0, 0); ctx.fill(); ctx.restore();
+      }
+      ctx.globalAlpha = 1; circ(0, 0, r * 0.28, fl.center);
+    }
+    ctx.restore();
+  }
+
+  function drawBunny() {
+    ell(bunny.x, 2, 34 - Math.min(12, bunny.y * 0.08), 9, 0, 'rgba(55,110,45,0.22)');
+    ctx.save(); ctx.translate(bunny.x, -bunny.y);
+    const st = bunny.y > 2 ? 1.07 : 1 + Math.sin(time * 3.1) * 0.03; ctx.scale(1 / Math.sqrt(st), st);
+    circ(-28, -16, 11, '#fff'); ell(0, -24, 27, 25, 0, '#fff9f2');
+
+    ctx.save(); ctx.translate(4, -52); ctx.rotate(-Math.min(0.62, bunny.look * 0.55));
+    for (const [ex, er, sp] of [[-10, -0.22, bunny.earL], [6, 0.12, bunny.earR]]) {
+      ctx.save(); ctx.translate(ex, -16); ctx.rotate(er + sp * 0.08);
+      ell(0, -20, 8.5, 22, 0, '#fff9f2'); ell(0, -19, 4.5, 15, 0, '#ffc0d4'); ctx.restore();
+    }
+    circ(0, 0, 22, '#fff9f2'); ell(11, 5, 6.5, 4.5, 0, 'rgba(255,145,175,0.55)');
+    ctx.strokeStyle = '#4a3535'; ctx.lineWidth = 2.6; ctx.lineCap = 'round';
+    if (bunny.happy > 0.1) { ctx.beginPath(); ctx.arc(9, -3, 5, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke(); }
+    else if (bunny.blink > 0) { ctx.beginPath(); ctx.moveTo(4, -3); ctx.lineTo(13, -3); ctx.stroke(); }
+    else { circ(9, -4, 3.8, '#4a3535'); circ(10.3, -5.2, 1.4, '#fff'); }
+    circ(20, 1, 2.8, '#ff8fab');
+    if (bunny.happy > 0.1) { ctx.fillStyle = '#ff6b8b'; ctx.beginPath(); ctx.arc(16, 6, 4.2, 0, Math.PI); ctx.fill(); }
+    ctx.restore();
+
+    const cw = bunny.clap > 0 ? Math.abs(Math.sin(time * 22)) * 9 : Math.sin(time * 2.5) * 1.5;
+    ell(20, -28 - cw, 9, 6.5, -0.35, '#fff9f2'); ell(16, -22 + cw * 0.5, 8.5, 6, 0.2, '#fff9f2');
+    ctx.restore();
+  }
+
+  function drawChick() {
+    if (!chick.active) return;
+    ell(chick.x, 2, 20 - Math.min(7, chick.y * 0.06), 6, 0, 'rgba(55,110,45,0.2)');
+    ctx.save(); ctx.translate(chick.x, -chick.y);
+    const b = 1 + Math.sin(time * 4.2) * 0.04; ctx.scale(1 / Math.sqrt(b), b);
+    circ(0, -18, 19, '#ffe359'); ell(2, -37, 4, 7, 0.3, '#ffe359');
+    ctx.save(); ctx.translate(10, -17); ctx.rotate(chick.wing * 0.5); ell(5, 0, 9, 6, 0.2, '#ffd230'); ctx.restore();
+    ell(-5, -16, 4.5, 3, 0, 'rgba(255,145,165,0.5)');
+    circ(-8, -22, 2.8, '#4a3535'); circ(-8.8, -23, 1, '#fff');
+    ctx.fillStyle = '#ff9234'; ctx.beginPath(); ctx.moveTo(-17, -19); ctx.lineTo(-24, -16); ctx.lineTo(-17, -13); ctx.closePath(); ctx.fill();
+    ctx.restore();
+  }
+
+  function drawSoilMound() {
+    ctx.save(); ctx.scale(1 - moundSquash * 0.12, 1 + moundSquash * 0.16);
+    if (!firstTap) {
+      const p = 0.5 + 0.5 * Math.sin(time * 4.2);
+      ctx.strokeStyle = `rgba(255,245,165,${0.44 + p * 0.4})`; ctx.lineWidth = 6 + p * 5;
+      ctx.beginPath(); ctx.ellipse(0, -18, 146 + p * 22, 58 + p * 11, 0, 0, TAU); ctx.stroke();
+    }
+    for (const rp of ripples) {
+      ctx.strokeStyle = rp.color; ctx.globalAlpha = (rp.life / rp.maxLife) * 0.6; ctx.lineWidth = 5;
+      ctx.beginPath(); ctx.ellipse(0, -16, rp.r, rp.r * 0.36, 0, 0, TAU); ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    ell(0, 14, 174, 48, 0, '#d98155');
+    const g = ctx.createRadialGradient(-20, -28, 12, 0, 8, 176);
+    g.addColorStop(0, '#a66d42'); g.addColorStop(0.65, '#85522f'); g.addColorStop(1, '#633a20');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.moveTo(-166, 18); ctx.quadraticCurveTo(-142, -58, 0, -58);
+    ctx.quadraticCurveTo(142, -58, 166, 18); ctx.quadraticCurveTo(0, 44, -166, 18); ctx.fill();
+    for (const ws of wetSpots) ell(ws.x, -ws.y, ws.r, ws.r * 0.45, 0, `rgba(56,28,12,${Math.min(1, ws.life / 8) * 0.4})`);
+    for (let i = -5; i <= 5; i++) circ(i * 23 + (i % 2) * 7, -14 + Math.abs(i) * 4, 3.2, 'rgba(255,220,185,0.22)');
+    if (!flowers.length) {
+      ctx.save(); ctx.translate(0, -50); ctx.rotate(Math.sin(time * 4.5) * 0.18);
+      ctx.strokeStyle = '#5ac462'; ctx.lineWidth = 7; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(0, 6); ctx.quadraticCurveTo(4, -14, 0, -26); ctx.stroke();
+      ell(-14, -26, 15, 8.5, -0.45, '#7fe06c'); ell(14, -26, 15, 8.5, 0.45, '#7fe06c'); ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  function drawStar(x, y, r, rot, col, a) {
+    ctx.save(); ctx.translate(x, -y); ctx.rotate(rot); ctx.globalAlpha = a; ctx.fillStyle = col; ctx.beginPath();
+    for (let i = 0; i < 8; i++) { const ang = (i / 8) * TAU, rad = i % 2 === 0 ? r : r * 0.34; i ? ctx.lineTo(Math.cos(ang) * rad, Math.sin(ang) * rad) : ctx.moveTo(Math.cos(ang) * rad, Math.sin(ang) * rad); }
+    ctx.closePath(); ctx.fill(); ctx.restore();
+  }
+  function drawHeart(x, y, r, rot, col, a) {
+    ctx.save(); ctx.translate(x, -y); ctx.rotate(rot); ctx.globalAlpha = a; ctx.fillStyle = col; ctx.beginPath();
+    ctx.moveTo(0, r * 0.35); ctx.bezierCurveTo(-r, -r * 0.35, -r * 0.6, -r * 1.1, 0, -r * 0.45);
+    ctx.bezierCurveTo(r * 0.6, -r * 1.1, r, -r * 0.35, 0, r * 0.35); ctx.fill(); ctx.restore();
+  }
+
+  // --- Main Render ---
+  function render() {
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    const alt = Math.min(1, Math.max(0, (1 - camScale) * 1.45));
+    const sky = ctx.createLinearGradient(0, 0, 0, H);
+    sky.addColorStop(0, alt > 0.5 ? '#6db8ff' : '#8fd4ff'); sky.addColorStop(0.55, '#c9eeff'); sky.addColorStop(1, '#fff6db');
+    ctx.fillStyle = sky; ctx.fillRect(0, 0, W, H);
+
+    const sx = W * 0.84, sy = H * 0.14;
+    const sg = ctx.createRadialGradient(sx, sy, 10, sx, sy, 150);
+    sg.addColorStop(0, 'rgba(255,250,210,0.95)'); sg.addColorStop(0.4, 'rgba(255,240,175,0.38)'); sg.addColorStop(1, 'rgba(255,240,175,0)');
+    circ(sx, sy, 150, sg);
+    ctx.save(); ctx.translate(sx, sy);
+    for (let i = 0; i < 4; i++) {
+      const a = 2.1 + i * 0.22 + Math.sin(time * 0.35 + i) * 0.05;
+      ctx.fillStyle = 'rgba(255,252,225,0.075)'; ctx.beginPath(); ctx.moveTo(0, 0);
+      ctx.lineTo(Math.cos(a) * H * 1.6, Math.sin(a) * H * 1.6); ctx.lineTo(Math.cos(a + 0.09) * H * 1.6, Math.sin(a + 0.09) * H * 1.6); ctx.closePath(); ctx.fill();
+    }
+    ctx.restore();
+
+    ctx.save(); ctx.translate(W * 0.5, groundY); ctx.scale(camScale, camScale);
+    drawRainbow(Math.min(1, Math.max(0, (flowers.length - 14) / 10) + celebGlow * 0.4));
+    for (const c of clouds) if (c.layer === 0) drawCloud(c.x, c.y, c.s, c.seed);
+
+    const span = (W / camScale) * 0.8 + 420;
+    ctx.fillStyle = '#a8e37b'; ctx.beginPath(); ctx.moveTo(-span, 300); ctx.quadraticCurveTo(-span * 0.35, -75, 0, -25); ctx.quadraticCurveTo(span * 0.4, -85, span, 300); ctx.fill();
+    const mg = ctx.createLinearGradient(0, -10, 0, 260); mg.addColorStop(0, '#85d663'); mg.addColorStop(1, '#5fb54b');
+    ctx.fillStyle = mg; ctx.fillRect(-span, -6, span * 2, 420);
+
+    drawBunny(); drawChick(); drawSoilMound();
+
+    if (flowers.length) {
+      const steps = Math.max(12, flowers.length * 4); ctx.lineCap = 'round';
+      for (const [col, lw, dx] of [['#47ad52', 13, 0], ['#7fe072', 4.5, -2.5]]) {
+        ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.beginPath(); ctx.moveTo(dx, -28);
+        for (let s = 1; s <= steps; s++) { const hh = 28 + (stemTip - 28) * (s / steps); ctx.lineTo(stemX(hh) + dx, -hh); }
+        ctx.stroke();
+      }
+      for (const fl of flowers) {
+        if (Math.abs(fl.offsetX) > 2) {
+          ctx.strokeStyle = '#4eb558'; ctx.lineWidth = 6.5; ctx.beginPath();
+          ctx.moveTo(stemX(fl.h - 14), -(fl.h - 14)); ctx.quadraticCurveTo(stemX(fl.h) + fl.offsetX * 0.5, -(fl.h - 8), stemX(fl.h) + fl.offsetX, -fl.h); ctx.stroke();
+        }
+        drawLeaf(stemX(fl.h - 16), fl.h - 16, fl.leafSide, fl.leafScale, fl.dew);
+      }
+    }
+    for (const fl of flowers) drawFlower(fl);
+
+    ctx.save(); ctx.globalAlpha = 0.74; for (const c of clouds) if (c.layer === 1) drawCloud(c.x, c.y, c.s, c.seed); ctx.restore();
+
+    for (const arr of [settledPetals, fallingPetals]) {
+      for (const p of arr) { ctx.save(); ctx.translate(p.x, -p.y); ctx.rotate(p.rot); ctx.globalAlpha = 0.87; ell(0, 0, p.size, p.size * 0.56, 0, p.color); ctx.restore(); }
+    }
+    for (const d of dewdrops) {
+      ctx.save(); ctx.translate(d.x, -d.y); const st = 1 + Math.min(0.8, Math.abs(d.vy) * 0.0025);
+      ell(0, 0, d.r / Math.sqrt(st), d.r * st, 0, 'rgba(175,238,255,0.88)'); circ(-1.2, -1.5, 1.5, '#fff'); ctx.restore();
+    }
+    for (const c of crumbs) circ(c.x, -c.y, c.r, c.color);
+    for (const b of butterflies) {
+      ctx.save(); ctx.translate(b.x, -b.y); const fl = Math.abs(Math.cos(b.wing)), s = b.size;
+      ctx.scale(b.vx >= 0 ? 1 : -1, 1); ctx.rotate(Math.sin(b.wing * 0.5) * 0.12);
+      ell(-s * 0.25, -s * 0.35, s * 0.72 * (0.25 + fl * 0.75), s * 0.55, -0.3, `hsla(${b.hue},92%,72%,0.9)`);
+      ell(-s * 0.2, s * 0.25, s * 0.52 * (0.25 + fl * 0.75), s * 0.42, 0.3, `hsla(${(b.hue + 38) % 360},95%,78%,0.85)`);
+      ell(0, 0, 2.6, s * 0.52, 0, '#5c4252'); ctx.restore();
+    }
+    for (const bee of bees) {
+      ctx.save(); ctx.translate(bee.x, -bee.y); const s = bee.size;
+      ctx.save(); ctx.rotate(-0.4 + Math.sin(bee.wing) * 0.35); ell(-2, -s * 0.85, s * 0.5, s * 0.72, 0, 'rgba(235,250,255,0.82)'); ctx.restore();
+      ell(0, 0, s, s * 0.76, 0, '#ffd93b'); ctx.fillStyle = '#593b25';
+      ctx.fillRect(-s * 0.35, -s * 0.68, s * 0.28, s * 1.36); ctx.fillRect(s * 0.15, -s * 0.64, s * 0.26, s * 1.28);
+      circ(-s * 0.58, -s * 0.12, 2.2, '#332218'); ctx.restore();
+    }
+    for (const tr of windTrails) {
+      const a = tr.life / tr.maxLife; ctx.strokeStyle = `rgba(255,255,255,${a * 0.55})`; ctx.lineWidth = 4 * a; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(tr.x, -tr.y); ctx.lineTo(tr.x - tr.vx * 0.14, -(tr.y - tr.vy * 0.14)); ctx.stroke();
+    }
+    for (const p of particles) {
+      const a = Math.max(0, Math.min(1, p.life / p.maxLife));
+      if (p.kind === 'star') drawStar(p.x, p.y, p.r * a + 1.5, p.rot, p.color, a);
+      else if (p.kind === 'heart') drawHeart(p.x, p.y, p.r, p.rot, p.color, a);
+      else { ctx.globalAlpha = p.kind === 'mote' ? Math.sin(a * Math.PI) * 0.6 : a; circ(p.x, -p.y, p.r, p.color); ctx.globalAlpha = 1; }
+    }
+    ctx.restore();
+  }
+
+  let last = performance.now();
+  function loop(now) {
+    const dt = Math.min(0.05, Math.max(0.001, (now - last) / 1000));
+    last = now; update(dt); render(); requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
