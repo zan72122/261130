@@ -626,7 +626,7 @@
       R.drawCanvasTex(rc, R.riderTex, rp.x, rp.y, rp.size, rp.size, 1);
     }
     R.beginBubbles();
-    const irid = U.clamp(0.74 + 0.4 * G.vivid + 0.5 * (1 - Math.min(1, B.thick)), 0, 1.5);
+    const irid = U.clamp(0.72 + 0.25 * G.vivid + 0.35 * (1 - Math.min(1, B.thick)), 0, 1.15);
     R.drawBubble(bubParams(B, {
       thick: 0.3 + 0.7 * Math.min(1.3, Math.max(0.02, B.thick)), irid, vort: B.vort, pop: B.state === 'pop' ? B.pop : null,
     }));

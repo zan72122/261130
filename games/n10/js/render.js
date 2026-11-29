@@ -78,11 +78,11 @@ vec3 rainbow(vec2 p, vec4 rb){
 void main(){
   float y = vP.y / uHor;
   float ph = uPhase;
-  vec3 c0 = mix(vec3(0.30,0.36,0.55), vec3(0.11,0.13,0.29), ph);
-  vec3 c1 = mix(vec3(0.49,0.49,0.65), vec3(0.25,0.23,0.44), ph);
-  vec3 c2 = mix(vec3(0.77,0.63,0.67), vec3(0.58,0.40,0.55), ph);
-  vec3 c3 = mix(vec3(0.99,0.80,0.62), vec3(0.93,0.57,0.50), ph);
-  vec3 c4 = mix(vec3(1.00,0.89,0.66), vec3(1.00,0.74,0.56), ph);
+  vec3 c0 = mix(vec3(0.23,0.30,0.52), vec3(0.10,0.12,0.28), ph);
+  vec3 c1 = mix(vec3(0.44,0.45,0.64), vec3(0.24,0.22,0.44), ph);
+  vec3 c2 = mix(vec3(0.80,0.60,0.60), vec3(0.60,0.38,0.52), ph);
+  vec3 c3 = mix(vec3(1.00,0.76,0.54), vec3(0.95,0.55,0.45), ph);
+  vec3 c4 = mix(vec3(1.00,0.87,0.63), vec3(1.00,0.72,0.50), ph);
   vec3 col = c0;
   col = mix(col, c1, smoothstep(0.0, 0.42, y));
   col = mix(col, c2, smoothstep(0.32, 0.74, y));
@@ -91,7 +91,7 @@ void main(){
   float xs = vP.x / uRes.x;
   float sx = (vP.x - uSun.x) / uRes.x;
   float sunGlow = exp(-sx*sx*5.0) * smoothstep(0.30, 1.0, y);
-  col += vec3(0.16,0.10,0.02)*sunGlow*(1.0-0.3*ph);
+  col += vec3(0.20,0.11,0.0)*sunGlow*(1.0-0.3*ph);
   col *= mix(vec3(1.0), vec3(0.93,0.92,1.04), smoothstep(0.2, 1.0, xs)*0.5*smoothstep(0.4,0.95,y));
   vec2 sd = (vP - uSun)/uRes.y;
   sd *= vec2(0.45, 1.5);
@@ -129,7 +129,7 @@ void main(){
   }
   col += rainbow(vP, uRb0) + rainbow(vP, uRb1);
   float L = dot(col, vec3(0.3,0.59,0.11));
-  col = mix(vec3(L), col, 0.62 + 0.38*uVivid);
+  col = mix(vec3(L), col, 0.72 + 0.4*uVivid);
   col += (texture2D(uNoise, vP/256.0).a - 0.5)/160.0;
   gl_FragColor = vec4(col, 1.0);
 }`;
@@ -289,32 +289,33 @@ void main(){
   float n2 = texture2D(uNoise, np*0.9 + vec2(0.0, uTime*0.003)).b;
   float nz = n1*0.6 + n2*0.4;
   float edgeZone = 1.0 - smoothstep(0.05, 0.45, d);
-  float dd = d + (nz - 0.5)*0.16*(0.2 + edgeZone);
+  float dd = d + (nz - 0.5)*0.22*(0.15 + edgeZone);
   vec3 n = normalize(vec3(-(dR - dL)*uGK, -(dU - dD)*uGK, 1.0));
   float nxb = texture2D(uNoise, np*0.23 + vec2(uTime*0.002 + 0.012, 0.0)).r;
   float nyb = texture2D(uNoise, np*0.23 + vec2(uTime*0.002, 0.012)).r;
-  n = normalize(n + vec3(-(nxb - n1)*9.0, (nyb - n1)*9.0, 0.0));
+  n = normalize(n + vec3(-(nxb - n1)*3.0, (nyb - n1)*3.0, 0.0));
   float hn = clamp(a.g/d, 0.0, 1.0), warm = clamp(a.b/d, 0.0, 1.0), hx = clamp(a.a/d, 0.0, 1.0)*2.0 - 1.0;
   vec3 nc = normalize(vec3(hx*0.7, (hn - 0.42)*1.1, 0.85));
-  n = normalize(n + nc*0.45);
+  n = normalize(n + nc*0.6);
   float sunD = max(dot(n, uL), 0.0);
   float wrap = dot(n, uL)*0.5 + 0.5;
   float skyD = 0.5 + 0.5*n.y;
   float thick = smoothstep(0.1, 1.1, d);
   float ao = mix(0.66, 1.0, hn) * mix(1.0, 0.82, thick*(1.0 - hn));
-  vec3 col = uShadow*ao + uSky*skyD*0.30*ao;
-  col += uSun * (pow(sunD, 1.4)*1.15 + wrap*wrap*0.22) * (0.42 + 0.58*warm);
+  float sw = pow(sunD, 1.2) * (0.45 + 0.55*warm);
+  vec3 col = (uShadow*ao + uSky*skyD*0.30*ao) * (1.0 - 0.42*sw);
+  col += uSun * (sw*0.88 + wrap*wrap*0.14*(0.45 + 0.55*warm));
   float under = (1.0 - hn) * smoothstep(0.25, -0.7, n.y);
-  col += uRim * under * 0.5 * warm;
+  col += uRim * under * 0.35 * warm;
   float thin = 1.0 - smoothstep(0.03, 0.32, dd);
-  col += uRim * thin * (0.2 + 0.8*warm) * 0.35;
+  col += uRim * thin * (0.2 + 0.8*warm) * 0.3;
   vec4 b = texture2D(uB, uv);
   float grey = clamp(b.r/d, 0.0, 1.0), pink = clamp(b.g/d, 0.0, 1.0), glow = b.b/d, flatn = clamp(b.a/d, 0.0, 1.0);
-  col = mix(col, mix(uShadow*1.05 + uSky*0.2, uShadow + uSun*0.9 + uRim*0.25, smoothstep(0.55, 0.0, hn)), flatn*0.55);
+  col = mix(col, mix(uShadow*1.3 + uSun*0.3 + uSky*0.15, uShadow*0.65 + uSun*0.8 + uRim*0.35, smoothstep(0.65, 0.0, hn)), flatn*0.75);
   col = mix(col, dot(col, vec3(0.33))*vec3(0.84,0.86,0.98), grey*0.6);
   col *= mix(vec3(1.0), vec3(1.10,0.84,0.97), pink);
   col += vec3(1.0,0.78,0.48)*glow*(0.35 + 0.65*thick);
-  float alpha = smoothstep(0.02, 0.2, dd);
+  float alpha = smoothstep(0.02, 0.3, dd);
   gl_FragColor = vec4(col*alpha, alpha);
 }`;
 
@@ -741,52 +742,43 @@ void main(){
 
   /* ================= cloud puff texture ================= */
   R.buildPuffs = function () {
+    // each tile is a smooth bell-shaped height field (zero slope at the rim, so summed puffs never show seams)
     const T = 256, S = 512;
     const data = new Uint8Array(S * S * 4);
     const hgt = new Float32Array(T * T);
     for (let v = 0; v < 4; v++) {
       const rng = U.mulberry(4100 + v * 13);
-      const bumps = [{ x: 0, y: 0.08, r: 0.56 }];
+      const bumps = [{ x: 0, y: 0.06, r: 0.62, a: 1 }];
       const nb = 6 + v;
       for (let k = 0; k < nb; k++) {
         const a = -Math.PI * (0.06 + 0.88 * (k / (nb - 1))) + (rng() - 0.5) * 0.25;
-        bumps.push({ x: Math.cos(a) * 0.42, y: 0.08 + Math.sin(a) * 0.36, r: 0.2 + rng() * 0.14 });
+        bumps.push({ x: Math.cos(a) * 0.4, y: 0.06 + Math.sin(a) * 0.34, r: 0.26 + rng() * 0.16, a: 0.45 + rng() * 0.25 });
       }
-      for (let k = 0; k < 4; k++) bumps.push({ x: (rng() - 0.5) * 0.7, y: (rng() - 0.3) * 0.5, r: 0.16 + rng() * 0.12 });
-      const kk = 0.055;
+      for (let k = 0; k < 4; k++) bumps.push({ x: (rng() - 0.5) * 0.7, y: (rng() - 0.3) * 0.5, r: 0.2 + rng() * 0.14, a: 0.3 + rng() * 0.2 });
+      let mx = 0;
       for (let j = 0; j < T; j++) {
         for (let i = 0; i < T; i++) {
           const x = (i + 0.5) / T * 2 - 1, y = (j + 0.5) / T * 2 - 1;
-          let sum = 0;
+          let h = 0;
           for (let b = 0; b < bumps.length; b++) {
             const B = bumps[b];
-            const dx = x - B.x, dy = y - B.y;
-            const h2 = B.r * B.r - dx * dx - dy * dy;
-            const h = h2 > 0 ? Math.sqrt(h2) : -Math.sqrt(-h2) * 0.6;
-            sum += Math.exp(h / kk);
+            const q = 1 - ((x - B.x) * (x - B.x) + (y - B.y) * (y - B.y)) / (B.r * B.r);
+            if (q > 0) h += B.a * B.r * q * q;
           }
-          let h = kk * Math.log(sum);
-          const n = G.nz(i / T * 0.75 + v * 0.23, j / T * 0.75 + v * 0.37, 0) * 0.6 + G.nz(i / T * 2.2 + v * 0.1, j / T * 2.2, 2) * 0.4;
-          h += (n - 0.5) * 0.05;
+          const n = G.nz(i / T * 0.6 + v * 0.23, j / T * 0.6 + v * 0.37, 0);
+          h *= 0.85 + 0.3 * n;
           hgt[j * T + i] = h;
+          if (h > mx) mx = h;
         }
       }
       const ox = (v % 2) * T, oy = Math.floor(v / 2) * T;
       for (let j = 0; j < T; j++) {
         for (let i = 0; i < T; i++) {
-          const h = hgt[j * T + i];
-          const hl = hgt[j * T + Math.max(0, i - 1)], hr = hgt[j * T + Math.min(T - 1, i + 1)];
-          const hu = hgt[Math.max(0, j - 1) * T + i], hd = hgt[Math.min(T - 1, j + 1) * T + i];
-          let nx = -(hr - hl) * T * 0.07, ny = -(hd - hu) * T * 0.07, nz = 1;
-          const L = Math.hypot(nx, ny, nz); nx /= L; ny /= L;
           const x = (i + 0.5) / T * 2 - 1, y = (j + 0.5) / T * 2 - 1;
-          const edgeFade = U.smooth(1.0, 0.9, Math.hypot(x, y));
-          const dens = U.clamp(h * 1.55, 0, 1) * edgeFade;
+          const edgeFade = U.smooth(1.0, 0.86, Math.hypot(x, y));
           const o = ((oy + j) * S + ox + i) * 4;
-          data[o] = (dens * 255) | 0;
-          data[o + 1] = ((nx * 0.5 + 0.5) * 255) | 0;
-          data[o + 2] = ((ny * 0.5 + 0.5) * 255) | 0;
-          data[o + 3] = 255;
+          data[o] = Math.min(255, (hgt[j * T + i] / mx) * edgeFade * 255) | 0;
+          data[o + 1] = 128; data[o + 2] = 128; data[o + 3] = 255;
         }
       }
     }
@@ -808,10 +800,10 @@ void main(){
     const ph = G.phase, v = 0.8 + 0.25 * G.vivid;
     const mix = (a, b) => U.mixc(a, b, ph);
     R.cl = {
-      shadow: mix([0.47, 0.41, 0.54], [0.25, 0.22, 0.38]),
-      sun: mix([0.84, 0.60, 0.40], [0.70, 0.35, 0.30]).map((x) => x * v),
-      sky: mix([0.50, 0.52, 0.72], [0.30, 0.28, 0.50]),
-      rim: mix([0.95, 0.66, 0.42], [0.95, 0.45, 0.38]).map((x) => x * (0.5 + 0.5 * G.vivid)),
+      shadow: mix([0.40, 0.34, 0.50], [0.23, 0.20, 0.36]),
+      sun: mix([0.98, 0.62, 0.36], [0.78, 0.36, 0.30]).map((x) => x * v),
+      sky: mix([0.46, 0.48, 0.72], [0.28, 0.26, 0.50]),
+      rim: mix([1.0, 0.62, 0.34], [0.98, 0.44, 0.34]).map((x) => x * (0.55 + 0.45 * G.vivid)),
     };
   };
   R.flushPuffs = function (lx, ly) {
@@ -881,7 +873,7 @@ void main(){
     gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, R.noiseTex); gl.uniform1i(P.u('uNoise'), 2);
     gl.activeTexture(gl.TEXTURE0);
     gl.uniform2f(P.u('uTx'), 1.5 / cf.w, 1.5 / cf.h);
-    gl.uniform1f(P.u('uGK'), 150 * cf.w / (3 * G.W));
+    gl.uniform1f(P.u('uGK'), 120 * cf.w / (3 * G.W));
     gl.uniform1f(P.u('uTime'), G.t);
     gl.uniform3fv(P.u('uShadow'), c.shadow);
     gl.uniform3fv(P.u('uSun'), c.sun);

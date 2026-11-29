@@ -29,11 +29,11 @@
     f.setTransform(fsc, 0, 0, fsc, 0, -y0 * fsc);
     // base land gradient
     let g = f.createLinearGradient(0, 690, 0, H);
-    g.addColorStop(0, 'rgb(176,156,124)');
-    g.addColorStop(0.08, 'rgb(158,146,108)');
-    g.addColorStop(0.3, 'rgb(130,128,90)');
-    g.addColorStop(0.6, 'rgb(106,110,74)');
-    g.addColorStop(1, 'rgb(78,86,58)');
+    g.addColorStop(0, 'rgb(184,156,112)');
+    g.addColorStop(0.08, 'rgb(162,146,98)');
+    g.addColorStop(0.3, 'rgb(126,124,80)');
+    g.addColorStop(0.6, 'rgb(98,104,64)');
+    g.addColorStop(1, 'rgb(66,74,48)');
     f.fillStyle = g; f.fillRect(0, 690, W, H - 690);
     // far ridges
     const ridge = (base, amp, fr, off, colTop, colBot, bump) => {
@@ -48,8 +48,8 @@
       gg.addColorStop(0, colTop); gg.addColorStop(1, colBot);
       f.fillStyle = gg; f.fill();
     };
-    ridge(694, 10, 0.006, 3, 'rgb(170,140,148)', 'rgb(184,156,150)', { x: W * 0.93, w: W * 0.07, h: 16 });
-    ridge(700, 7, 0.009, 9, 'rgb(150,132,128)', 'rgb(160,146,124)', { x: W * 0.06, w: W * 0.12, h: 8 });
+    ridge(694, 12, 0.006, 3, 'rgb(148,128,150)', 'rgb(172,146,146)', { x: W * 0.93, w: W * 0.07, h: 18 });
+    ridge(700, 8, 0.009, 9, 'rgb(136,122,128)', 'rgb(156,140,118)', { x: W * 0.06, w: W * 0.12, h: 10 });
     ridge(706, 6, 0.012, 17, 'rgb(146,140,110)', 'rgb(150,146,106)');
     // horizon haze line
     g = f.createLinearGradient(0, 686, 0, 716);
@@ -70,9 +70,9 @@
       f.lineTo(W + 5, H); f.closePath();
       const t = i / hills.length;
       const gg = f.createLinearGradient(0, base - amp * 1.6, 0, base + 60);
-      gg.addColorStop(0, U.rgb(U.mixc([178, 160, 118], [146, 140, 96], t)));
-      gg.addColorStop(0.35, U.rgb(U.mixc([150, 142, 102], [122, 124, 84], t)));
-      gg.addColorStop(1, U.rgb(U.mixc([128, 126, 90], [102, 106, 72], t)));
+      gg.addColorStop(0, U.rgb(U.mixc([186, 160, 108], [150, 140, 86], t)));
+      gg.addColorStop(0.35, U.rgb(U.mixc([152, 140, 92], [118, 120, 74], t)));
+      gg.addColorStop(1, U.rgb(U.mixc([124, 120, 80], [94, 100, 62], t)));
       f.fillStyle = gg; f.fill();
       // soft sunlit crest on each hill (light from the left)
       const crest = f.createLinearGradient(0, base - amp * 1.6, 0, base + 14);
@@ -227,10 +227,10 @@
     // bottom vignette for depth
     c.setTransform(sc, 0, 0, sc, 0, -y0 * sc);
     g = c.createLinearGradient(0, 930, 0, H);
-    g.addColorStop(0, 'rgba(30,24,40,0)'); g.addColorStop(1, 'rgba(30,24,40,0.28)');
+    g.addColorStop(0, 'rgba(30,24,40,0)'); g.addColorStop(1, 'rgba(30,24,40,0.36)');
     c.fillStyle = g; c.fillRect(0, 930, W, H - 930);
     g = c.createLinearGradient(0, 690, 0, 760);
-    g.addColorStop(0, 'rgba(255,205,160,0.22)'); g.addColorStop(1, 'rgba(255,205,160,0)');
+    g.addColorStop(0, 'rgba(255,200,140,0.3)'); g.addColorStop(1, 'rgba(255,200,140,0)');
     c.fillStyle = g; c.fillRect(0, 690, W, 70);
 
     if (T.tex) G.gl.deleteTexture(T.tex);
@@ -568,7 +568,7 @@
       R.spr('foam', fo.x, fo.y - sc * 6, sc * 30, sc * 30, 0, 1, 1, 1, a * 0.9);
     }
     // windows: warm lights
-    const warm = U.mixc([1.0, 0.86, 0.58], [1.0, 0.78, 0.5], ph);
+    const warm = U.mixc([1.0, 0.80, 0.46], [1.0, 0.74, 0.42], ph);
     for (const w of T.windows) {
       if (w.lit < 0.02) continue;
       const fl = 0.92 + 0.08 * Math.sin(t * 2.3 + w.ph) * Math.sin(t * 3.7 + w.ph * 2);
