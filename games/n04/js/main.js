@@ -7,6 +7,7 @@
   const cv = (N4.canvasEl = document.getElementById('game'));
   const ctx = cv.getContext('2d', { alpha: false });
   N4.time = 0;
+  N4.perf = { u: 0, r: 0 };
   N4.view = {};
   let quality = 1;
   let slowFrames = 0, fastFrames = 0;
@@ -69,8 +70,13 @@
     N4.time += dt;
     N4.frames++;
     try {
+      const t0 = performance.now();
       update(dt);
+      const t1 = performance.now();
       render();
+      const t2 = performance.now();
+      N4.perf.u = N4.perf.u * 0.95 + (t1 - t0) * 0.05;
+      N4.perf.r = N4.perf.r * 0.95 + (t2 - t1) * 0.05;
     } catch (e) {
       // 一つのエラーで止まらないように
       N4.lastError = e;
@@ -127,7 +133,7 @@
       if (p.held) continue;
       sortList.push({ y: p.y, p, draw: null });
     }
-    if (!N4.girl.inside && !N4.girl.onRoof) sortList.push({ y: N4.girl.y, draw: (x) => N4.girl.draw(x) });
+    if (!N4.girl.inside && !N4.girl.onRoof && !N4.girl.held) sortList.push({ y: N4.girl.y, draw: (x) => N4.girl.draw(x) });
     N4.creatures.collect(sortList);
     const back = [], front = [];
     for (const o of sortList) {

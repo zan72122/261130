@@ -242,7 +242,7 @@
     W.cover = N4.damp(W.cover, W.coverT > 0 || W.rainT > 0 ? 1 : 0, 0.5, dt);
     W.boost = M.max(0, W.boost - dt * 0.05);
     const sunHigh = W.sun.vis ? N4.clamp((500 - W.sun.y) / 450, 0, 1) : 0;
-    const heatTarget = N4.clamp(0.3 + sunHigh * 0.28 + (W.heatT > 0 ? 0.5 : 0) + W.boost * 0.5 - W.rain * 0.4 - W.cover * 0.15 - W.night * 0.4 - W.snow * 0.3, 0, 1);
+    const heatTarget = N4.clamp(0.3 + sunHigh * 0.34 + (W.heatT > 0 ? 0.5 : 0) + W.boost * 0.5 - W.rain * 0.4 - W.cover * 0.15 - W.night * 0.4 - W.snow * 0.3, 0, 1);
     W.heat = N4.damp(W.heat, heatTarget, 0.4, dt);
 
     // 光
@@ -288,7 +288,7 @@
     }
 
     // 雨：キャンディの色が流れる／雪のあと：砂糖水がたれる
-    if (W.rain > 0.5 && M.random() < dt * 0.9) N4.house.candyBleed();
+    if (W.rain > 0.5 && M.random() < dt * 0.4) N4.house.candyBleed();
     if (W.snowT <= 0 && W.heat > 0.45 && M.random() < dt * 0.15) {
       if (N4.house.tiles.some((t) => t.sugar > 0.3)) N4.house.sugarDrip();
     }

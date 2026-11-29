@@ -158,7 +158,7 @@
     for (let i = P.list.length - 1; i >= 0; i--) {
       const p = P.list[i];
       p.age += dt;
-      if (p.remove) { P.list.splice(i, 1); continue; }
+      if (p.remove) { P.list.splice(i, 1); if (p.spr && !p.held) { p.spr.width = 0; p.spr.height = 0; p.spr = null; } continue; }
       // ぷるぷる
       p.sqV += (-p.sq * 180 - p.sqV * 9) * dt;
       p.sq += p.sqV * dt;

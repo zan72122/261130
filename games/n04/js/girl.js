@@ -176,7 +176,8 @@
     const vx = G.inside ? 0 : 1;
     N4.audio.voice(d[4], G.x);
     // 記号
-    const hx = G.x, hy = G.y - G.z - 150 * G.k;
+    let hx = G.x, hy = G.y - G.z - 150 * G.k;
+    if (G.inside && G.peek) { const s = N4.house.toScreen(G.peek.hx, G.peek.hy - 40); hx = s[0]; hy = s[1]; }
     const ex = (kind2, n, o) => { if (!G.inside || G.peek) for (let i = 0; i < n; i++) N4.fx.emote(kind2, hx + (M.random() - 0.5) * 50, hy + M.random() * 10, Object.assign({ follow: G.inside ? null : G, fx: (M.random() - 0.5) * 50 * G.k, fy: -150 * G.k }, o)); };
     switch (kind) {
       case 'joy': case 'clap': case 'point': ex('spark', 3, { s: 9 }); break;

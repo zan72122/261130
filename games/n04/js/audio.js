@@ -125,7 +125,7 @@
       const n = 3 + ((M.random() * 3) | 0);
       for (let i = 0; i < n; i++) {
         const tt = t + i * (0.018 + M.random() * 0.02);
-        this.noise(tt, 0.03 + M.random() * 0.03, 'bandpass', 1500 + M.random() * 1800, 1.3, 0.2 * size, 0.002, out);
+        this.noise(tt, 0.03 + M.random() * 0.03, 'bandpass', 1300 + M.random() * 1500, 1.3, 0.13 * size, 0.003, out);
       }
       this.tone('sine', 180, 110, t, 0.005, 0.09 * size, 0.06, out);
     },
@@ -145,7 +145,7 @@
     snap(x) {
       if (!this.can('snap', 60)) return;
       const t = this.ctx.currentTime, out = this.pan(x);
-      this.noise(t, 0.07, 'bandpass', 1400, 1.2, 0.26, 0.002, out);
+      this.noise(t, 0.07, 'bandpass', 1300, 1.2, 0.17, 0.003, out);
       this.tone('triangle', 420, 160, t, 0.004, 0.1, 0.09, out);
       this.crumble(x, 4);
     },
@@ -250,8 +250,8 @@
     pop(x) {
       if (!this.can('pop', 80)) return;
       const t = this.ctx.currentTime, out = this.pan(x);
-      this.noise(t, 0.05, 'bandpass', 1200, 1, 0.18, 0.002, out);
-      this.tone('sine', 600, 200, t, 0.003, 0.1, 0.08, out);
+      this.noise(t, 0.05, 'bandpass', 1100, 1, 0.12, 0.003, out);
+      this.tone('sine', 600, 200, t, 0.003, 0.09, 0.08, out);
     },
     whoosh(x) {
       if (!this.can('whoosh', 300)) return;

@@ -696,7 +696,7 @@
     const heat = W.heat;
     for (const dr of H.drizzle) {
       dr.len = N4.damp(dr.len, dr.base + M.max(0, heat - 0.45) * 30, 0.2, dt);
-      if (heat > 0.6 && dr.len > 18 && M.random() < dt * (heat - 0.55) * 0.5) {
+      if (heat > 0.58 && dr.len > 6 && M.random() < dt * (heat - 0.55) * 0.08) {
         dr.len = dr.base;
         drizzleDrip(dr);
       }
@@ -739,7 +739,7 @@
   }
   H.dripFromRoofPoint = dripFromRoofPoint;
 
-  const DRIP_COL = { choco: ['#6b3d21', '#8e5a37', 1], sugar: ['#ffffff', '#ffffff', 0.25] };
+  const DRIP_COL = { choco: ['#6b3d21', '#93603c', 0.92], sugar: ['#ffffff', '#ffffff', 0.25] };
   function addHead(f, fx, fy, vol, kind, color) {
     if (f.heads.length > 40) return;
     f.heads.push({ fx, fy, vol, kind, color: color || null, sp: 0, wob: M.random() * TAU });

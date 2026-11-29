@@ -56,13 +56,14 @@
       const gy = N4.pieces.groundYAt(x, y + z + (M.random() - 0.3) * 30);
       crumbList.push({
         x: x + (M.random() - 0.5) * 10, y: gy, z: M.max(0, gy - y), vx: (M.random() - 0.5) * (spread || 100), vy: (M.random() - 0.3) * (spread || 100) * 0.4,
-        vz: 60 + M.random() * 160, r: (candy ? 1.6 : 1.8) + M.random() * (candy ? 2 : 3.6), col, rest: false, age: 0, spr: (M.random() * 4) | 0, rot: M.random() * TAU, candy: !!candy, pz: 0,
+        vz: 60 + M.random() * 160, r: (candy ? 1.6 : 1.8) + M.random() * (candy ? 2 : 3.6) + (M.random() < 0.12 ? 3 : 0), col, rest: false, age: 0, spr: (M.random() * 4) | 0, rot: M.random() * TAU, candy: !!candy, pz: 0,
       });
     }
     while (crumbList.length > MAX_CRUMBS) {
       // 古いくずは地面のしみになって残る
       const c = crumbList.shift();
       stampCrumb(c);
+      fx.crumbDirty = true;
     }
   };
   function stampCrumb(c) {
@@ -84,6 +85,7 @@
     return best;
   };
   fx.eatCrumb = function (c) {
+    fx.crumbDirty = true;
     const i = crumbList.indexOf(c);
     if (i >= 0) crumbList.splice(i, 1);
     const k = pileKey(c.x, c.y);
@@ -99,6 +101,7 @@
     let n = 0;
     for (const c of crumbList) {
       if ((c.x - x) ** 2 + (c.y - y) ** 2 < r * r) {
+        fx.crumbDirty = true;
         c.rest = false;
         c.vz = 120 + M.random() * 150;
         c.vx = (c.x - x) * 3 + (M.random() - 0.5) * 60;
@@ -213,6 +216,7 @@
         } else {
           c.rest = true;
           c.pz = ph;
+          fx.crumbDirty = true;
           fx.pile.set(k, M.min(26, ph + c.r * 0.42));
         }
       }
@@ -394,20 +398,41 @@
       }
     }
   };
+  // 地面に落ちついたくずは1枚の層にまとめて描く（変化したときだけ描き直す）
+  let crumbLayer = null, crumbT = 0;
+  fx.crumbDirty = true;
   fx.drawCrumbs = function (x) {
+    const sc = N4.scene;
+    if (!crumbLayer || crumbLayer.width !== sc.decal.width || crumbLayer.height !== sc.decal.height) {
+      crumbLayer = N4.canvas(sc.decal.width, sc.decal.height);
+      fx.crumbDirty = true;
+    }
+    crumbT -= 1 / 60;
+    if (fx.crumbDirty && crumbT <= 0) {
+      fx.crumbDirty = false;
+      crumbT = 0.15;
+      const cx = crumbLayer.getContext('2d');
+      cx.setTransform(1, 0, 0, 1, 0, 0);
+      cx.clearRect(0, 0, crumbLayer.width, crumbLayer.height);
+      const DS = sc.decalDS;
+      cx.setTransform(DS, 0, 0, DS, -sc.decalX0 * DS, -sc.decalY0 * DS);
+      for (const c of crumbList) {
+        if (!c.rest) continue;
+        const sp = crumbSprites(c.col)[c.spr];
+        const k = (c.r / 6) * N4.depthK(c.y);
+        cx.drawImage(sp, c.x - sp.R * k, c.y - c.z - sp.R * k * 0.8, sp.R * 2 * k, sp.R * 2 * k * 0.8);
+      }
+    }
+    x.drawImage(crumbLayer, sc.decalX0, sc.decalY0, crumbLayer.width / sc.decalDS, crumbLayer.height / sc.decalDS);
     for (const c of crumbList) {
+      if (c.rest) continue;
       const sp = crumbSprites(c.col)[c.spr];
       const k = (c.r / 6) * N4.depthK(c.y);
-      const py = c.y - c.z;
-      if (!c.rest) {
-        x.save();
-        x.translate(c.x, py);
-        x.rotate(c.rot);
-        x.drawImage(sp, -sp.R * k, -sp.R * k, sp.R * 2 * k, sp.R * 2 * k);
-        x.restore();
-      } else {
-        x.drawImage(sp, c.x - sp.R * k, py - sp.R * k * 0.8, sp.R * 2 * k, sp.R * 2 * k * 0.8);
-      }
+      x.save();
+      x.translate(c.x, c.y - c.z);
+      x.rotate(c.rot);
+      x.drawImage(sp, -sp.R * k, -sp.R * k, sp.R * 2 * k, sp.R * 2 * k);
+      x.restore();
     }
   };
   fx.drawParts = function (x) {

@@ -25,6 +25,9 @@
     cv.addEventListener('pointerup', onUp, { passive: false });
     cv.addEventListener('pointercancel', onUp, { passive: false });
     cv.addEventListener('contextmenu', (e) => e.preventDefault());
+    const un = () => N4.audio.unlock();
+    window.addEventListener('touchend', un, { passive: true });
+    window.addEventListener('pointerup', un, { passive: true });
     document.addEventListener('gesturestart', (e) => e.preventDefault());
     document.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
   };

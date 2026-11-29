@@ -487,9 +487,10 @@
             N4.audio.crackTick(this.x, 1);
             N4.fx.crumbs(this.x, this.y - this.z, this.z + 40, 2, tile.kind === 'gum' || tile.kind === 'disc' ? tile.color : N4.COL.cookie, 60, true);
             N4.bus.emit('birdpeck', { x: this.x, y: this.y - this.z, bird: this });
-            if (tile.bites.length > 4) {
-              N4.house.removeFrom(N4.house.tiles, tile);
-              N4.house.markChanged();
+            if (tile.bites.length > 3) {
+              N4.house.dropTile(tile);
+              this.mode = 'fly';
+              this.chooseTarget();
             }
           }
         }
@@ -965,7 +966,7 @@
 
   // y でならべる地上のもの
   CR.collect = function (out) {
-    out.push({ y: D.y, d: D, draw: (x) => D.draw(x), front: !N4.house.footprintNear(D.x, D.y, -2) });
+    if (!D.held) out.push({ y: D.y, d: D, draw: (x) => D.draw(x) });
     for (const b of CR.birds) {
       if (b.mode === 'ground') out.push({ y: b.y, draw: (x) => b.draw(x) });
       else if (b.mode === 'perch') out.push({ y: N4.house.baselineY(b.x) + 2, draw: (x) => b.draw(x), perch: true });
