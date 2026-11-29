@@ -570,7 +570,7 @@
     drop(x, y) {
       this.x = x; this.y = Math.max(330, y); this.z = 20; this.state = 'fall';
       // onto a frog -> hat
-      for (const a of actors) if (a.type === 'frog' && a.state !== 'swim' && Math.hypot(a.x - x, (a.y - a.z - 50 * a.s) - y) < 50 * a.s) {
+      for (const a of actors) if (a.type === 'frog' && a.state !== 'held' && (a.hit(x, y) || a.hit(x, y + 20))) {
         this.alive = false; a.hat = this.col === '#c99f45' ? 2 : 1; a.setEmo('love', 3); a.gest('hatHold', 1.2); A.croak(a.voice + 5, 'happy', panOf(a.x)); N8.icon('heart', a.x, a.y - 80 * a.s); N8.discover('leaf:hat'); return;
       }
     }

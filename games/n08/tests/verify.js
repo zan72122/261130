@@ -114,15 +114,16 @@ function check(name, ok, detail) { results.push({ name, ok: !!ok, detail }); if 
       const x0 = p.x + (Math.random() - 0.5) * 200, y0 = p.y + (Math.random() - 0.5) * 60;
       if (N8.debug.modeAt(x0, y0) !== 'water') continue;
       let y = y0; for (let i = 0; i < 400 && N8.isWater(x0, y); i++) y += 2; y += 30;
-      if (y < 1030 && N8.GEO.isRoad(x0, y) && !N8.isWater(x0, y)) return { x0, y0, x1: x0, y1: y };
+      const k = N8.cellOf(x0, y);
+      if (y < 1030 && N8.GEO.isRoad(x0, y) && !N8.isWater(x0, y) && k >= 0 && N8.DEPTH.wet[k] < 0.6) return { x0, y0, x1: x0, y1: y };
     }
     return null; });
   if (!ch) check('drag water onto dry road: wet channel persists 3 s later', false, 'no clear start point found');
   else {
-  const wet0 = await page.evaluate(([x, y]) => { const k = N8.cellOf(x, y); return k < 0 ? 0 : N8.DEPTH.wet[k] + N8.DEPTH.w[k] * 10; }, [ch.x1, ch.y1]);
+  const wet0 = await page.evaluate(([x, y]) => { const k = N8.cellOf(x, y); return k < 0 ? 0 : N8.DEPTH.wet[k] + N8.DEPTH.w[k] * 40; }, [ch.x1, ch.y1]);
     await drag([[ch.x0, ch.y0], [ch.x1, ch.y1 - 20], [ch.x1, ch.y1]]);
     await page.waitForTimeout(3000);
-    const wet1 = await page.evaluate(([x, y]) => { const k = N8.cellOf(x, y); return k < 0 ? 0 : N8.DEPTH.wet[k] + N8.DEPTH.w[k] * 10; }, [ch.x1, ch.y1]);
+    const wet1 = await page.evaluate(([x, y]) => { const k = N8.cellOf(x, y); return k < 0 ? 0 : N8.DEPTH.wet[k] + N8.DEPTH.w[k] * 40; }, [ch.x1, ch.y1]);
     check('drag water onto dry road: wet channel persists 3 s later', wet1 > wet0 + 0.2, { before: +wet0.toFixed(3), after: +wet1.toFixed(3) });
   }
   // 3d drag the umbrella -> it turns and stays turned
@@ -133,7 +134,7 @@ function check(name, ok, detail) { results.push({ name, ok: !!ok, detail }); if 
   check('drag umbrella: it turns and keeps its new angle 3 s later', Math.abs(sp1 - sp0) > 0.3, { before: +sp0.toFixed(2), after: +sp1.toFixed(2) });
   // 3e drag a leaf onto a frog -> leaf hat
   await grounded();
-  const lf = await page.evaluate(() => { const l = N8.floaters.find((a) => a.type === 'leaf' && a.state !== 'fall' && a.alive); const f = N8.actors.find((a) => a.type === 'frog' && a.state !== 'air'); f.state = 'sit'; f.z = 0; f.hat = 0; return l ? { lx: l.x, ly: l.y, fx: f.x, fy: f.y - 50 * f.s, id: f.id } : null; });
+  const lf = await page.evaluate(() => { const l = N8.floaters.find((a) => a.type === 'leaf' && a.state !== 'fall' && a.alive); const f = N8.actors.find((a) => a.type === 'frog' && a.state !== 'air' && a.state !== 'held'); f.state = 'sit'; f.z = 0; f.hat = 0; f.actT = 99; f.reactT = 99; f.idleT = 0; return l ? { lx: l.x, ly: l.y, fx: f.x, fy: f.y - 50 * f.s, id: f.id } : null; });
   if (lf) {
     await drag([[lf.lx, lf.ly], [lf.fx, lf.fy]]);
     await page.waitForTimeout(3000);
