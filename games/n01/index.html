@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#2a1a10">
+<title>まほうの洗濯機</title>
+<style>
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+    background: #2a1a10;
+    touch-action: none; overscroll-behavior: none;
+    -webkit-user-select: none; user-select: none;
+    -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
+  }
+  body { position: fixed; inset: 0; }
+  #stage { position: absolute; left: 0; top: 0; overflow: hidden; background: #e9c99c; opacity: 0; transition: opacity .6s ease; }
+  body.ready #stage { opacity: 1; }
+  #stage canvas, #stage #tint { position: absolute; left: 0; top: 0; pointer-events: none; display: block; }
+  #fg { pointer-events: auto !important; touch-action: none; }
+  #tint { mix-blend-mode: multiply; display: none; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="sky"></canvas>
+  <canvas id="bg"></canvas>
+  <canvas id="stain"></canvas>
+  <canvas id="water"></canvas>
+  <canvas id="fg"></canvas>
+  <div id="tint"></div>
+  <canvas id="fx"></canvas>
+</div>
+<script src="js/util.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/room.js"></script>
+<script src="js/sky.js"></script>
+<script src="js/water.js"></script>
+<script src="js/items.js"></script>
+<script src="js/fx.js"></script>
+<script src="js/chars.js"></script>
+<script src="js/machine.js"></script>
+<script src="js/world.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
