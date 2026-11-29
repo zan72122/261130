@@ -96,7 +96,8 @@
     c.globalAlpha = p.alpha == null ? 1 : p.alpha;
     c.translate(p.x + sx * H, p.y);
     if (p.flip) c.scale(-1, 1);
-    c.scale(H * (p.sc || 1), H * sq * (p.sc || 1));
+    const spx = p.spinX == null ? 1 : (Math.abs(p.spinX) < 0.08 ? 0.08 * Math.sign(p.spinX || 1) : p.spinX);
+    c.scale(H * (p.sc || 1) * spx, H * sq * (p.sc || 1));
     c.rotate(tilt);
     c.translate(0, bodyY + (sit ? 0.14 : 0));
     c.lineCap = 'round'; c.lineJoin = 'round';
@@ -437,7 +438,8 @@
     const dr = DRESS[(r.dressI || 0) % DRESS.length];
     RIDER_PAL.cloth = dr[0]; RIDER_PAL.cloth2 = dr[1];
     r.bounce = Math.max(0, (r.bounce || 0) - dt * 3);
-    C.drawPerson(c, Object.assign(r, { x: 0, y: rp.feetY - rp.y, h: rp.h, pal: RIDER_PAL, hair: 'buns', ho: 0.21, flip: r.look[0] < -0.25, bow: dr[2], sc: 1 + 0.2 * Math.sin(Math.min(1, r.bounce) * Math.PI) }));
+    r.spin = Math.max(0, (r.spin || 0) - dt * 1.4);
+    C.drawPerson(c, Object.assign(r, { x: 0, y: rp.feetY - rp.y, h: rp.h, pal: RIDER_PAL, hair: 'buns', ho: 0.21, flip: r.look[0] < -0.25, bow: dr[2], sc: 1 + 0.2 * Math.sin(Math.min(1, r.bounce) * Math.PI), spinX: r.spin > 0 ? Math.cos((1 - r.spin) * TAU * 2) : 1 }));
   };
 
   /* ================= residents ================= */
@@ -527,7 +529,7 @@
       r.look = [dx / L, dy / L];
       if (r.state === 'out' && r.emoT <= 0 && !r.isKid) {
         if (L < B.r + 160 && Math.random() < dt * 0.6) { r.emo = 'wave'; r.emoT = 1.8; r.emoAge = 0; }
-        else if (G.vivid > 0.35 && Math.random() < dt * 0.05) { r.wand = true; r.wandT = 4; }
+
       }
       if (r.wand) {
         r.wandT -= dt;
@@ -889,7 +891,9 @@
   /* ================= tapping the girl in the bubble ================= */
   C.riderHit = function (x, y) {
     const B = G.bub, rp = C.riderPos();
-    return B.state !== 'pop' && Math.abs(x - B.x) < rp.h * 0.34 && y > rp.feetY - rp.h * 1.08 && y < rp.feetY + 6;
+    if (B.state === 'pop') return false;
+    const cx = B.x, cy = rp.feetY - rp.h * 0.55;
+    return Math.pow((x - cx) / (rp.h * 0.62), 2) + Math.pow((y - cy) / (rp.h * 0.78), 2) < 1;
   };
   C.tapRider = function () {
     const r = C.rider, B = G.bub, A = G.audio, T = G.town;
@@ -898,27 +902,47 @@
     const rp = C.riderPos();
     const hx = B.x, hy = rp.feetY - rp.h * 0.8;
     for (let i = 0; i < 5; i++) G.fx.heart(hx + U.rand(-20, 20), hy - 10);
-    if (r.tapTimes.length >= 5) { C.riderEmo('grumpy', 3, 4); G.outcome('rider:grumpy'); return 'grumpy'; }
-    if (r.emo === 'sleepy') { C.riderEmo('surprise', 1.2, 4); setTimeout(() => C.riderEmo('joy', 1.6, 3), 1200); G.outcome('rider:wake'); return 'wake'; }
-    const acts = ['wave', 'jump', 'dress', 'throw'];
+    G.fx.add({ x: hx, y: hy + rp.h * 0.25, life: 0.6, size: rp.h * 0.4, size1: rp.h * 1.6, spr: 'thinring', col: [1, 0.8, 0.9], a: 0.8, add: 0.6 });
+    if (r.tapTimes.length >= 6) { C.riderEmo('grumpy', 3, 6); G.outcome('rider:grumpy'); return 'grumpy'; }
+    if (r.emo === 'sleepy') { C.riderEmo('surprise', 1.2, 6); setTimeout(() => C.riderEmo('joy', 1.6, 5), 1200); G.outcome('rider:wake'); return 'wake'; }
+    // first a little start of surprise, right away...
+    C.riderEmo('surprise', 0.4, 6);
+    A.voice('surprise', 'rider');
+    const acts = ['spin', 'wave', 'jump', 'dress', 'throw', 'clap'];
     const a = acts[(r.tapN || 0) % acts.length]; r.tapN = (r.tapN || 0) + 1;
-    if (a === 'wave') {
-      C.riderEmo('wave', 2.4, 4);
+    // ...then what she does this time
+    setTimeout(() => C.riderAct(a, hx, hy, rp), 380);
+    G.outcome('rider:' + a);
+    return a;
+  };
+  C.riderAct = function (a, hx, hy, rp) {
+    const r = C.rider, B = G.bub, A = G.audio, T = G.town;
+    if (a === 'spin') {
+      r.spin = 1; C.riderEmo('whee', 1.4, 6);
+      A.play('sparkle'); A.play('boing', { v: 0.3, p: 1.8 });
+      for (let i = 0; i < 10; i++) { const ang = i / 10 * TAU; G.fx.add({ x: hx + Math.cos(ang) * 26, y: hy + 30, vx: Math.cos(ang) * 90, vy: Math.sin(ang) * 30, life: 0.8, size: 12, size1: 0, spr: 'spark', col: [0.85, 0.9, 1], add: 1, drag: 2 }); }
+    } else if (a === 'clap') {
+      C.riderEmo('clap', 2.2, 6);
+      for (let i = 0; i < 4; i++) setTimeout(() => A.play('tap', { v: 0.6, p: 1.6 }), i * 160);
+      for (const q of C.residents) if (q.state === 'out') C.resReact(q, 'clap', 2, false);
+    } else
+if (a === 'wave') {
+      C.riderEmo('wave', 2.4, 6);
       // somebody in the town waves back
       let res = C.residents.filter((q) => q.state === 'out').sort((p1, p2) => Math.abs(p1.x - B.x) - Math.abs(p2.x - B.x))[0] || U.pick(C.residents);
       setTimeout(() => { C.resReact(res, 'wave', 2.6); G.fx.add({ x: hx, y: hy, life: 1.0, size: 22, spr: 'heart', a: 1, home: { x: res.x, y: res.y - res.h } }); }, 500);
       C.interest = res;
     } else if (a === 'jump') {
-      C.riderEmo('joy', 1.8, 4);
+      C.riderEmo('joy', 1.8, 6);
       B.vy -= 160; G.bubbles.impulse(B, Math.PI / 2, 0.4);
       A.play('boing', { v: 0.8, p: 1.3 });
     } else if (a === 'dress') {
       r.dressI = ((r.dressI || 0) + 1) % DRESS.length;
-      C.riderEmo('love', 2.2, 4);
+      C.riderEmo('love', 2.2, 6);
       for (let i = 0; i < 14; i++) { const ang = i / 14 * TAU; G.fx.add({ x: hx + Math.cos(ang) * 30, y: hy + 20 + Math.sin(ang) * 40, vx: Math.cos(ang) * 60, vy: Math.sin(ang) * 60, life: 0.9, size: 14, size1: 0, spr: 'spark', col: [1, 0.85, 0.95], add: 1, drag: 2 }); }
       A.play('sparkle');
     } else {
-      C.riderEmo('clap', 1.8, 4);
+      C.riderEmo('point', 1.8, 6);
       // she throws a flower down; it lands and blooms in the town
       const landY = G.world.landYFor(hx, rp.feetY);
       const kind = U.randi(0, 5);
@@ -926,8 +950,6 @@
         onLand: (p) => { for (let i = 0; i < 4; i++) T.addFlower(p.x + U.rand(-14, 14), landY + U.rand(-4, 4), kind); A.play('grow'); G.fx.ring(p.x, landY, 26, [1, 0.9, 0.95]); const q = C.residentNear(p.x, landY, 160); if (q) C.resReact(q, 'love', 2.5); G.outcome('rider:flowerLanded'); } });
       A.play('tap', { v: 0.8 });
     }
-    G.outcome('rider:' + a);
-    return a;
   };
 
   /* ================= every resident has a talent ================= */
@@ -1037,6 +1059,7 @@
   };
 
   C.updateExtras = function (dt) {
+    C.updateCreatures(dt);
     const B = G.bub;
     for (const b of C.balloons) {
       b.t += dt;
@@ -1116,6 +1139,181 @@
     }
   };
 
+
+  /* ================= creatures & vehicles that the bursts bring to life ================= */
+  C.fish = []; C.butterflies = []; C.ships = [];
+  const FISHC = [['#ff9db8', '#ffd36a'], ['#8fd0ff', '#c9a7f2'], ['#ffb36a', '#ff8fa3'], ['#9fe0b0', '#8fc8ff']];
+  const puddleSpot = () => {
+    const ps = G.town.marks.filter((m) => m.puddle);
+    const m = ps[ps.length - 1];
+    return m ? { x: m.x, y: m.y } : { x: G.town.fountain.x, y: G.town.fountain.baseY };
+  };
+  C.addFish = function () {
+    const sp = puddleSpot(), B = G.bub;
+    const f = { x: sp.x, y: sp.y, t: 0, ang: Math.atan2(sp.y - B.y, sp.x - B.x), rad: B.r + U.rand(80, 140), speed: U.rand(0.25, 0.38) * (Math.random() < 0.5 ? -1 : 1), emo: 'surprise', emoT: 1.2, flip: 0, col: FISHC[C.fish.length % FISHC.length], ph: Math.random() * 6, dir: 1, bubT: 2 };
+    C.fish.push(f);
+    if (C.fish.length > 4) C.fish.shift();
+    G.fx.splash(sp.x, sp.y, 1.4);
+    G.audio.play('splash'); G.audio.play('chime', { i: 7 });
+    C.interest = f;
+    setTimeout(() => { f.emo = 'joy'; f.emoT = 2; }, 1200);
+    return f;
+  };
+  C.addButterflies = function (n) {
+    const sp = puddleSpot();
+    for (let i = 0; i < n; i++) {
+      C.butterflies.push({ x: sp.x + U.rand(-20, 20), y: sp.y - 10, t: 0, tx: U.clamp(G.bub.x + U.rand(-300, 300), 60, G.W - 60), ty: U.rand(250, 600), hue: Math.random() * 6, flap: Math.random() * 6, s: U.rand(1.4, 1.8), emoT: 0 });
+    }
+    if (C.butterflies.length > 14) C.butterflies.splice(0, C.butterflies.length - 14);
+    G.audio.play('sparkle');
+    C.interest = sp;
+  };
+  C.addShip = function () {
+    const fromLeft = Math.random() < 0.5;
+    const pal = { skin: U.pick(SKINS), skinSh: 'rgba(150,90,90,0.18)', hair: U.pick(HAIRS), cloth: U.pick(CLOTH), legs: '#4a3c48', shoes: '#3a2e38', rim: 'rgba(255,220,180,0.7)' };
+    const sh = { x: fromLeft ? -60 : G.W + 60, y: U.rand(170, 300), vx: (fromLeft ? 1 : -1) * U.rand(20, 28), boost: 3, t: 0, ph: Math.random() * 6, hue: Math.random() * 6,
+      who: { x: 0, y: 0, h: 30, pal, hair: U.pick(['cap', 'pony', 'bob', 'short']), ho: 0.27, emo: 'wave', emoT: 3, emoAge: 0, t: 0, seed: Math.random() * 6, hands: null, look: [0, 0], blinkT: 2 } };
+    C.ships.push(sh);
+    if (C.ships.length > 3) C.ships.shift();
+    G.audio.play('chime', { i: 6 });
+    C.interest = sh;
+    return sh;
+  };
+  C.creatureAt = function (x, y) {
+    for (const f of C.fish) if (U.dist(x, y, f.x, f.y) < 52) return { kind: 'fish', o: f };
+    for (const b of C.butterflies) if (U.dist(x, y, b.x, b.y) < 36) return { kind: 'butterfly', o: b };
+    for (const sh of C.ships) if (U.dist(x, y, sh.x, sh.y) < 56 || U.dist(x, y, sh.x, sh.y + 70) < 34) return { kind: 'ship', o: sh };
+    return null;
+  };
+  C.tapCreature = function (hit) {
+    const o = hit.o, A = G.audio;
+    if (hit.kind === 'fish') {
+      o.flip = 1; o.emo = 'laugh'; o.emoT = 1.6;
+      A.play('plip', { p: 1.3 }); A.voice('laugh', 'kid');
+      for (let i = 0; i < 2; i++) G.bubbles.addFree(o.x + o.dir * 24, o.y - 6, o.dir * U.rand(20, 40), -U.rand(20, 40), U.rand(16, 22));
+      G.fx.ring(o.x, o.y, 40, [0.8, 0.95, 1]);
+    } else if (hit.kind === 'butterfly') {
+      o.tx = U.rand(G.W * 0.05, G.W * 0.95); o.ty = U.rand(120, 650); o.emoT = 1.2;
+      for (let i = 0; i < 8; i++) G.fx.spark(o.x, o.y, [1, 0.85, 1]);
+      A.play('sparkle');
+    } else {
+      o.who.emo = 'joy'; o.who.emoT = 2.5; o.who.emoAge = 0;
+      A.voice('joy', 'kid'); A.play('chime', { i: 8 });
+      // confetti petals fall from the basket and a flower grows where they land
+      for (let i = 0; i < 10; i++) G.fx.add({ x: o.x + U.rand(-16, 16), y: o.y + 80, vx: U.rand(-40, 40), vy: U.rand(-40, 10), life: 4, size: 9, spr: 'petal', grav: 50, drag: 0.8, vr: U.rand(-4, 4) });
+      const landY = G.world.landYFor(o.x, o.y + 80);
+      G.fx.add({ x: o.x, y: o.y + 80, vx: o.vx * 0.3, vy: 20, life: 9, size: 16, spr: 'flower' + U.randi(0, 5), grav: 120, vr: 3, landY, fade: 0, onLand: (p) => { for (let i = 0; i < 3; i++) G.town.addFlower(p.x + U.rand(-12, 12), landY + U.rand(-3, 3)); G.fx.ring(p.x, landY, 22, [1, 0.9, 0.95]); } });
+    }
+    G.outcome(hit.kind + ':tap');
+    return hit.kind;
+  };
+  C.updateCreatures = function (dt) {
+    const B = G.bub;
+    for (const f of C.fish) {
+      f.t += dt; f.ang += f.speed * dt;
+      const tx = B.x + Math.cos(f.ang) * f.rad, ty = B.y + Math.sin(f.ang) * f.rad * 0.55 + Math.sin(f.t * 1.7 + f.ph) * 14;
+      const k = f.t < 1.5 ? 1.2 : 1.6;
+      const ox = f.x;
+      f.x = U.damp(f.x, tx, k, dt); f.y = U.damp(f.y, Math.min(ty, 940), k, dt);
+      if (Math.abs(f.x - ox) > 0.05) f.dir = f.x > ox ? 1 : -1;
+      f.flip = Math.max(0, f.flip - dt * 1.6);
+      if (f.emoT > 0) { f.emoT -= dt; if (f.emoT <= 0) f.emo = 'calm'; }
+      f.bubT -= dt;
+      if (f.bubT <= 0) { f.bubT = U.rand(2, 4); G.fx.add({ x: f.x + f.dir * 22, y: f.y - 4, vx: f.dir * 10, vy: -26, life: 1.6, size: 6, spr: 'thinring', col: [1, 1, 1], a: 0.8, add: 0.4 }); }
+    }
+    for (const b of C.butterflies) {
+      b.t += dt; b.flap += dt * (b.emoT > 0 ? 26 : 14);
+      if (b.emoT > 0) b.emoT -= dt;
+      if (U.dist(b.x, b.y, b.tx, b.ty) < 30 || Math.random() < dt * 0.15) { b.tx = U.clamp(B.x + U.rand(-500, 500), 40, G.W - 40); b.ty = U.rand(140, 700); }
+      b.x = U.damp(b.x, b.tx, b.emoT > 0 ? 1.6 : 0.5, dt) + Math.sin(b.t * 3 + b.hue) * 0.6;
+      b.y = U.damp(b.y, b.ty, b.emoT > 0 ? 1.6 : 0.5, dt) + Math.cos(b.t * 2.3 + b.hue) * 0.5;
+    }
+    for (const sh of C.ships) {
+      sh.t += dt;
+      sh.boost = Math.max(1, (sh.boost || 1) - dt * 0.3);
+      sh.x += sh.vx * dt * sh.boost;
+      if (sh.x > G.W + 120) sh.x = -110; if (sh.x < -120) sh.x = G.W + 110;
+      // a balloon passing the big bubble: its passenger and the girl wave to each other
+      if (Math.abs(sh.x - B.x) < B.r + 80 && (sh.waveT || 0) < G.t) { sh.waveT = G.t + 12; sh.who.emo = 'wave'; sh.who.emoT = 2.5; C.riderEmo('wave', 2, 2); G.outcome('ship:greet'); }
+      const w = sh.who;
+      w.t += dt; w.emoAge += dt;
+      if (w.emoT > 0) { w.emoT -= dt; if (w.emoT <= 0) w.emo = 'calm'; }
+      w.look = [B.x > sh.x ? 0.6 : -0.6, 0.2];
+      C.updatePose(w, dt);
+    }
+  };
+  C.drawCreatures = function (c) {
+    const t = G.t;
+    for (const sh of C.ships) {
+      const y = sh.y + Math.sin(sh.t * 1.1 + sh.ph) * 6, x = sh.x, R0 = 46;
+      // ropes and basket with the passenger inside
+      c.strokeStyle = 'rgba(120,90,70,0.85)'; c.lineWidth = 1.2;
+      c.beginPath(); c.moveTo(x - R0 * 0.55, y + R0 * 0.82); c.lineTo(x - 13, y + 64); c.moveTo(x + R0 * 0.55, y + R0 * 0.82); c.lineTo(x + 13, y + 64); c.stroke();
+      const w = sh.who;
+      C.drawPerson(c, Object.assign(w, { x, y: y + 76, h: 30, flip: G.bub.x < x }));
+      c.fillStyle = '#9a6a48'; c.beginPath(); c.moveTo(x - 16, y + 62); c.lineTo(x + 16, y + 62); c.lineTo(x + 13, y + 80); c.lineTo(x - 13, y + 80); c.closePath(); c.fill();
+      c.strokeStyle = 'rgba(70,45,30,0.5)'; c.lineWidth = 1;
+      for (let i = 1; i < 4; i++) { c.beginPath(); c.moveTo(x - 15, y + 62 + i * 4.5); c.lineTo(x + 15, y + 62 + i * 4.5); c.stroke(); }
+      // the envelope is a big soap bubble
+      const g = c.createRadialGradient(x - R0 * 0.3, y - R0 * 0.35, R0 * 0.1, x, y, R0);
+      const h = t * 0.8 + sh.hue;
+      g.addColorStop(0, 'rgba(255,255,255,0.35)'); g.addColorStop(0.55, 'rgba(230,220,255,0.10)');
+      g.addColorStop(0.82, 'hsla(' + ((h * 40) % 360) + ',90%,75%,0.35)'); g.addColorStop(0.95, 'hsla(' + ((h * 40 + 150) % 360) + ',90%,80%,0.6)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+      c.fillStyle = g; c.beginPath(); c.arc(x, y, R0, 0, TAU); c.fill();
+      c.strokeStyle = 'rgba(255,255,255,0.6)'; c.lineWidth = 1.5; c.beginPath(); c.arc(x, y, R0 * 0.97, 0, TAU); c.stroke();
+      c.fillStyle = 'rgba(255,255,255,0.75)'; c.beginPath(); c.ellipse(x - R0 * 0.4, y - R0 * 0.45, R0 * 0.18, R0 * 0.09, -0.6, 0, TAU); c.fill();
+    }
+    for (const f of C.fish) {
+      c.save();
+      c.translate(f.x, f.y);
+      c.scale(1.55, 1.55);
+      const sp = f.flip > 0 ? Math.cos((1 - f.flip) * TAU) : 1;
+      c.scale(f.dir * (Math.abs(sp) < 0.1 ? 0.1 : sp), 1);
+      const sw = Math.sin(t * 7 + f.ph) * 0.35;
+      // flowing tail
+      c.save(); c.translate(-18, 0); c.rotate(sw);
+      const tg = c.createLinearGradient(-26, -14, 0, 14); tg.addColorStop(0, f.col[1]); tg.addColorStop(1, f.col[0]);
+      c.globalAlpha = 0.6; c.fillStyle = tg;
+      c.beginPath(); c.moveTo(0, 0); c.bezierCurveTo(-14, -20, -30, -18, -30, -6); c.quadraticCurveTo(-22, 0, -30, 8); c.bezierCurveTo(-30, 18, -14, 20, 0, 0); c.fill();
+      c.restore();
+      // translucent iridescent body
+      const bg = c.createRadialGradient(-4, -5, 2, 0, 0, 24);
+      bg.addColorStop(0, 'rgba(255,255,255,0.8)'); bg.addColorStop(0.5, f.col[0]); bg.addColorStop(1, f.col[1]);
+      c.globalAlpha = 0.92; c.fillStyle = bg;
+      c.beginPath(); c.ellipse(0, 0, 22, 14, 0, 0, TAU); c.fill();
+      c.globalAlpha = 0.5; c.fillStyle = f.col[1];
+      c.beginPath(); c.moveTo(-4, -12); c.quadraticCurveTo(4, -24, 10, -12); c.fill();
+      c.globalAlpha = 1;
+      c.strokeStyle = 'rgba(255,255,255,0.7)'; c.lineWidth = 1.2; c.beginPath(); c.ellipse(0, 0, 22, 14, 0, -2.6, -0.4); c.stroke();
+      // face
+      c.fillStyle = '#2b2238';
+      if (f.emo === 'laugh' || f.emo === 'joy') { c.strokeStyle = '#2b2238'; c.lineWidth = 1.8; c.beginPath(); c.arc(11, -3, 3, Math.PI * 1.15, Math.PI * 1.85); c.stroke(); }
+      else if (f.emo === 'surprise') { c.fillStyle = '#fff'; c.beginPath(); c.arc(11, -3, 4, 0, TAU); c.fill(); c.fillStyle = '#2b2238'; c.beginPath(); c.arc(11.5, -3, 2, 0, TAU); c.fill(); }
+      else { c.beginPath(); c.arc(11, -3, 2.4, 0, TAU); c.fill(); c.fillStyle = '#fff'; c.beginPath(); c.arc(10.2, -4, 0.9, 0, TAU); c.fill(); }
+      c.fillStyle = 'rgba(255,120,150,0.6)'; c.beginPath(); c.ellipse(8, 4, 3.2, 2, 0, 0, TAU); c.fill();
+      c.fillStyle = '#7a3040';
+      if (f.emo === 'surprise' || f.emo === 'laugh') { c.beginPath(); c.ellipse(19, 3, 2.2, 2.8, 0, 0, TAU); c.fill(); }
+      else { c.strokeStyle = '#7a3040'; c.lineWidth = 1.4; c.beginPath(); c.arc(17, 2, 2.5, 0.2, Math.PI - 0.2); c.stroke(); }
+      c.restore();
+    }
+    for (const b of C.butterflies) {
+      const fl = Math.abs(Math.sin(b.flap)), s = 11 * b.s, h = (t * 30 + b.hue * 60) % 360;
+      c.save(); c.translate(b.x, b.y);
+      for (const sx of [-1, 1]) {
+        c.save(); c.scale(sx * (0.25 + 0.75 * fl), 1);
+        const wg = c.createLinearGradient(0, -s, s * 1.4, s);
+        wg.addColorStop(0, 'hsla(' + h + ',90%,80%,0.85)'); wg.addColorStop(1, 'hsla(' + ((h + 120) % 360) + ',90%,75%,0.75)');
+        c.fillStyle = wg;
+        c.beginPath(); c.ellipse(s * 0.65, -s * 0.35, s * 0.7, s * 0.55, -0.5, 0, TAU); c.fill();
+        c.beginPath(); c.ellipse(s * 0.5, s * 0.35, s * 0.45, s * 0.38, 0.4, 0, TAU); c.fill();
+        c.strokeStyle = 'rgba(255,255,255,0.7)'; c.lineWidth = 0.8; c.beginPath(); c.ellipse(s * 0.65, -s * 0.35, s * 0.7, s * 0.55, -0.5, 0, TAU); c.stroke();
+        c.restore();
+      }
+      c.fillStyle = '#4a3c58'; c.beginPath(); c.ellipse(0, 0, s * 0.12, s * 0.5, 0, 0, TAU); c.fill();
+      c.restore();
+    }
+  };
+
   /* ================= reactions to what happens in the world ================= */
   C.wire = function () {
     if (C.wired) return; C.wired = true;
@@ -1167,7 +1365,8 @@
     G.on('talent', (e) => { if (Math.random() < 0.6) R(e.what.indexOf('music') === 0 ? 'clap' : 'amazed', 1.6, 1); });
     G.on('cloudVisitor', () => R('point', 2, 1));
     G.on('parade', () => R('clap', 3, 2));
-    G.on('freeBurst', () => { if (Math.random() < 0.4) R('laugh', 1.2, 1); });
+    G.on('freeBurst', () => { if (Math.random() < 0.5) R('laugh', 1.2, 2); });
+    G.on('burstGrow', () => { if (Math.random() < 0.5) R('joy', 1, 2); });
     G.on('effect', (e) => {
       if (e.tgt === 'house' && /light|glow/.test(e.k)) R('clap', 1.6, 1);
       else if (e.tgt === 'ground' || e.tgt === 'tree') R('joy', 1.2, 1);
