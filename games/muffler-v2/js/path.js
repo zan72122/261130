@@ -141,13 +141,25 @@
       }
       raw.push({ x: ctrl[ctrl.length - 1].x, y: ctrl[ctrl.length - 1].y, ctrlIdx: ctrl.length - 1 });
 
-      // Compute cumulative arc length and smooth tangents/normals
+      // Compute cumulative arc length, running max X, and smooth tangents/normals
       let arc = 0;
+      let runningMaxX = M.WORLD.giraffeX;
       this.samples = raw.map((pt, idx) => {
         if (idx > 0) {
           arc += Math.hypot(pt.x - raw[idx - 1].x, pt.y - raw[idx - 1].y);
         }
-        return { x: pt.x, y: pt.y, arc, tx: 1, ty: 0, nx: 0, ny: 1, ctrlIdx: pt.ctrlIdx };
+        if (pt.x > runningMaxX) runningMaxX = pt.x;
+        return {
+          x: pt.x,
+          y: pt.y,
+          arc,
+          runningMaxX,
+          tx: 1,
+          ty: 0,
+          nx: 0,
+          ny: 1,
+          ctrlIdx: pt.ctrlIdx,
+        };
       });
       this.totalArcLength = arc;
 
@@ -260,6 +272,27 @@
     getTipPoint() {
       const arc = this.getCurrentArcLength();
       return this.sampleAtArc(arc);
+    }
+
+    getTargetMaxX() {
+      if (this.wraps.length === 0) return M.WORLD.giraffeX;
+      const targetArc = this.wraps[this.wraps.length - 1].endArc;
+      const arr = this.samples;
+      if (targetArc <= 0) return M.WORLD.giraffeX;
+      if (targetArc >= this.totalArcLength) return arr[arr.length - 1].runningMaxX;
+
+      let lo = 0;
+      let hi = arr.length - 1;
+      while (lo + 1 < hi) {
+        const mid = (lo + hi) >> 1;
+        if (arr[mid].arc <= targetArc) lo = mid;
+        else hi = mid;
+      }
+      const a = arr[lo];
+      const b = arr[hi];
+      const span = b.arc - a.arc || 1;
+      const t = (targetArc - a.arc) / span;
+      return Math.max(M.WORLD.giraffeX, M.lerp(a.runningMaxX, b.runningMaxX, t));
     }
 
     getCurrentArcLength() {
