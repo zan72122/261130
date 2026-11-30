@@ -15,6 +15,7 @@
         isBlinking: false,
         earWiggle: 0,
         foamHat: 0, // Cute foam tuft sitting on top of head!
+        foamLift: 0, // Smooth buoyant rise as foam piles up beneath Capybara
         bliss: 0.15, // 0..1 rises with foam & gentle tempo -> closes eyes deeply
       };
 
@@ -231,11 +232,13 @@
       c.earWiggle = Math.max(0, c.earWiggle - dt * 2.4);
       c.foamHat = Math.max(0, c.foamHat - dt * 0.025); // Slowly melts off head!
 
-      // Capybara gently rides higher as foam piles up beneath it so its face always shines!
-      const capyFoamLift = Math.min(54, foam.tubCols[25] * 0.32);
+      // Capybara smoothly rides up on top of the growing foam mountain so head, face & ears always shine!
+      const localFoamH = foam.getFoamHeightNear ? foam.getFoamHeightNear(c.x, 76) : foam.tubCols[25];
+      const targetLift = Math.min(160, localFoamH * 0.78);
+      c.foamLift += (targetLift - c.foamLift) * Math.min(1, dt * 4.0);
       const breatheY = Math.sin(time * (1.35 + tempo * 1.4)) * (3.5 + tempo * 2.5);
       const bounceY = -Math.sin(c.bounce * Math.PI) * 24;
-      c.y = c.baseY - capyFoamLift + breatheY + bounceY;
+      c.y = c.baseY - c.foamLift + breatheY + bounceY;
 
       c.blinkTimer -= dt;
       if (c.blinkTimer <= 0) {
