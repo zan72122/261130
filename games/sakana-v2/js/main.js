@@ -90,10 +90,11 @@
         creatures.ensureJellyfishCount(3);
       }
 
-      // 45 fish: Midnight layer begins & Bioluminescent Lantern Fish begin joining!
+      // 45 fish: Midnight layer begins & Bioluminescent Lantern Fish awaken and join!
       if (!state.milestones.m45 && n >= 45) {
         state.milestones.m45 = true;
         creatures.ensureJellyfishCount(4);
+        school.awakenMidnightGlow();
         audio.playMilestone('midnight');
       }
 
@@ -103,7 +104,13 @@
         creatures.ensureJellyfishCount(5);
         creatures.spawnBabyTurtles();
         formations.whaleCruiseActive = true;
-        formations.setFormation('whale', simTime, (name) => audio.playFormationArpeggio(name));
+        formations.setFormation(
+          'whale',
+          simTime,
+          (name) => audio.playFormationArpeggio(name),
+          { force: true, holdDuration: 12.0 }
+        );
+        ambientShiftTimer = 14;
         audio.playMilestone('whale');
       }
 
@@ -133,9 +140,15 @@
         }
       },
       onFormationGesture(pattern) {
-        formations.setFormation(pattern, simTime, (name) => {
-          audio.playFormationArpeggio(name);
-        });
+        formations.setFormation(
+          pattern,
+          simTime,
+          (name) => {
+            audio.playFormationArpeggio(name);
+          },
+          { force: true, holdDuration: 8.5 }
+        );
+        ambientShiftTimer = 14;
       }
     });
 
@@ -149,26 +162,24 @@
       state.biasY = inputMgr.biasY;
       state.curiosity = inputMgr.curiosity;
 
-      // Axis 3: Water Depth transitions continuously with total fish count
-      // 3..19 -> surface (0..0.28), 20..44 -> twilight (0.35..0.68), 45..80+ -> midnight (0.72..1.0)
-      const targetDepth =
-        smoothstep(4, 24, state.fishCount) * 0.48 +
-        smoothstep(24, 58, state.fishCount) * 0.52;
-      state.depth = damp(state.depth, targetDepth, 0.85, dt);
+      // Axis 3: Distinct 3-stage Water Depth transition (smooth ~3-4s dive at each threshold!)
+      // ~19 fish -> Surface (0.0), 20-44 fish -> Twilight (0.5), 45+ fish -> Midnight (1.0)
+      const targetDepth = state.fishCount < 20 ? 0.0 : state.fishCount < 45 ? 0.5 : 1.0;
+      state.depth = damp(state.depth, targetDepth, 0.65, dt);
 
-      // Keep world gently evolving even during 30+ seconds of idle!
-      if (inputMgr.idleSeconds > 16) {
+      // Keep world gently evolving during extended idle, strictly honoring >= 6s formation holds!
+      if (inputMgr.idleSeconds > 12 && !formations.isHolding(simTime)) {
         ambientShiftTimer -= dt;
         if (ambientShiftTimer <= 0) {
-          ambientShiftTimer = 18;
+          ambientShiftTimer = 11;
           const pool = formations.whaleCruiseActive
             ? ['vortex', 'whale', 'ribbon', 'heart']
             : ['vortex', 'ribbon', 'heart', 'whale'];
           const next = pool[(pool.indexOf(formations.active) + 1) % pool.length];
-          formations.setFormation(next, simTime, null);
+          formations.setFormation(next, simTime, null, { isAuto: true, holdDuration: 10.0 });
         }
-      } else {
-        ambientShiftTimer = 18;
+      } else if (inputMgr.idleSeconds <= 12) {
+        ambientShiftTimer = 11;
       }
 
       // Update formation engine
