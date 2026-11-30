@@ -123,8 +123,8 @@
           vx,
           vy,
           age: 0,
-          maxAge: 1.55,
-          strength: clamp(speed / 520, 0.35, 1.8)
+          maxAge: 1.35,
+          strength: clamp(speed / 440, 0.45, 2.0)
         });
         if (this.flowNodes.length > 42) {
           this.flowNodes.shift();
@@ -164,6 +164,11 @@
         const pattern = this._classifyStroke(this.strokePoints);
         if (pattern && this.cb.onFormationGesture) {
           this.cb.onFormationGesture(pattern, p.x, p.y);
+        }
+        // Let residual drag currents dissipate smoothly so the newly formed shape snaps in cleanly
+        for (let i = 0; i < this.flowNodes.length; i++) {
+          const n = this.flowNodes[i];
+          n.maxAge = Math.min(n.maxAge, n.age + 0.55);
         }
       }
 
@@ -259,7 +264,7 @@
         }
       }
 
-      if (pathLen < 60) return null;
+      if (pathLen < 40) return null;
 
       const bboxW = Math.max(1, maxX - minX);
       const bboxH = Math.max(1, maxY - minY);
@@ -269,20 +274,20 @@
       );
 
       // 1. Circle / spiral loop -> VORTEX
-      if (Math.abs(signedTurn) > 2.35 && Math.abs(signedTurn) / Math.max(0.01, absTurn) > 0.62) {
+      if (Math.abs(signedTurn) > 2.25 && Math.abs(signedTurn) / Math.max(0.01, absTurn) > 0.60) {
         return 'vortex';
       }
-      if (startEndDist < pathLen * 0.36 && bboxW > 55 && bboxH > 55 && signFlips <= 1) {
+      if (startEndDist < pathLen * 0.38 && bboxW > 45 && bboxH > 45 && signFlips <= 1) {
         return 'vortex';
       }
 
       // 2. Zigzag / wavy reversal -> WAVE RIBBON
-      if (signFlips >= 2 || (absTurn > 2.1 && Math.abs(signedTurn) < absTurn * 0.55)) {
+      if (signFlips >= 2 || (absTurn > 1.9 && Math.abs(signedTurn) < absTurn * 0.55)) {
         return 'ribbon';
       }
 
       // 3. Predominantly horizontal stroke -> WHALE
-      if (bboxW > bboxH * 1.45) {
+      if (bboxW > bboxH * 1.35) {
         return 'whale';
       }
 
