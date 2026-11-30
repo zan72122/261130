@@ -112,6 +112,9 @@
       this.canvas.style.width = `${this.viewW}px`;
       this.canvas.style.height = `${this.viewH}px`;
       this._updateCameraTarget();
+      this.camX = this.targetCamX;
+      this.camY = this.targetCamY;
+      this.camZoom = this.targetCamZoom;
     }
 
     // World-to-screen and screen-to-world transforms
@@ -136,56 +139,61 @@
       };
     }
 
-    // Camera choreography: starts tight on Giraffe neck, gently pans right following scarf river,
-    // and frames the unmistakable Giant Knitted Heart meadow at Climax (55+ wraps)!
+    // Camera choreography: ALWAYS keeps Giraffe (neck area) inside the viewport!
+    // As the scarf grows, gently zooms out to frame "Giraffe + extended scarf" together;
+    // once the zoom-out limit is reached, holds Giraffe comfortably on the left side.
     _updateCameraTarget() {
       const wraps = this.scarf.wraps.length;
-      const tip = this.scarf.getTipPoint();
+      const neck = this.giraffe.getNeckCenter();
+      const maxScarfX = this.scarf.getTargetMaxX();
+
+      const baseVisibleW = (this.viewW / this.viewH) * M.WORLD.height;
+      const worldFitZoom = baseVisibleW / M.WORLD.width;
+      const maxZoom = 1.16;
+      const minZoom = Math.max(0.58, Math.min(maxZoom, worldFitZoom));
+
+      const leftBound = 105;
+      let rightBound = Math.max(1015, maxScarfX + 200);
+      if (wraps >= 48) {
+        const climaxT = M.clamp((wraps - 48) / 7, 0, 1);
+        rightBound = Math.max(
+          rightBound,
+          M.lerp(maxScarfX + 200, M.WORLD.heartCenterX + 400, climaxT)
+        );
+      }
+      rightBound = Math.min(M.WORLD.width, rightBound);
 
       let desiredZoom;
-      let focusX;
-      let focusY = M.WORLD.height * 0.51;
-
       if (this.peekGiraffeTimer > 0) {
-        desiredZoom = 1.15;
-        focusX = 520;
-        focusY = 465;
-      } else if (wraps < 8) {
-        // Cozy close-up framing Giraffe, neck coils, cabin wall & yarn basket (concept-muffler-v2.webp!)
-        desiredZoom = 1.16;
-        focusX = M.lerp(560, 660, (wraps - 3) / 5);
-        focusY = 472;
-      } else if (wraps < 16) {
-        // Gently widens as first birds arrive and scarf descends toward mossy hill
-        const t = (wraps - 8) / 8;
-        desiredZoom = M.lerp(1.14, 1.04, t);
-        focusX = M.lerp(660, 820, t);
-        focusY = 478;
-      } else if (wraps < 40) {
-        // Smoothly glides rightward following the scarf river past Mouse hill, Rabbit & Fox!
-        desiredZoom = 1.02;
-        focusX = Math.max(820, tip.x - 120);
-        focusY = 485;
-      } else if (wraps < 55) {
-        // Showcases the Brook Bridge with Ducks crossing, then eases toward Heart Meadow
-        const t = (wraps - 40) / 15;
-        desiredZoom = 1.0;
-        focusX = M.lerp(Math.max(1620, tip.x - 100), M.WORLD.heartCenterX - 40, t * 0.85);
-        focusY = 465;
+        desiredZoom = maxZoom;
       } else {
-        // GRAND CLIMAX: Wide warm framing of the Giant Knitted Heart & ALL gathered animals!
-        desiredZoom = 1.0;
-        focusX = M.WORLD.heartCenterX - 30;
-        focusY = 465;
+        const fitZoom = baseVisibleW / Math.max(1, rightBound - leftBound);
+        desiredZoom = M.clamp(fitZoom, minZoom, maxZoom);
       }
 
       const scale = (this.viewH / M.WORLD.height) * desiredZoom;
       const visibleWorldW = this.viewW / scale;
       const visibleWorldH = this.viewH / scale;
 
+      const focusX = this.peekGiraffeTimer > 0 ? 520 : (leftBound + rightBound) * 0.5;
+      const neckLeftMargin = Math.max(150, visibleWorldW * 0.11);
+      const maxCamXForGiraffe = Math.max(0, Math.min(140, neck.x - neckLeftMargin));
+      const worldMaxCamX = Math.max(0, M.WORLD.width - visibleWorldW);
+
       this.targetCamZoom = desiredZoom;
-      this.targetCamX = M.clamp(focusX - visibleWorldW * 0.5, 0, Math.max(0, M.WORLD.width - visibleWorldW));
-      this.targetCamY = M.clamp(focusY - visibleWorldH * 0.5, 0, Math.max(0, M.WORLD.height - visibleWorldH));
+      this.targetCamX = M.clamp(
+        focusX - visibleWorldW * 0.5,
+        0,
+        Math.min(worldMaxCamX, maxCamXForGiraffe)
+      );
+
+      if (visibleWorldH <= M.WORLD.height) {
+        const focusY = wraps < 8 ? 472 : 478;
+        this.targetCamY = M.clamp(focusY - visibleWorldH * 0.5, 0, M.WORLD.height - visibleWorldH);
+      } else {
+        // Smooth vertical framing when zoomed out: keeps Giraffe neck & scarf centered above bottom yarn basket
+        this.targetCamY = -(visibleWorldH - M.WORLD.height) * 0.56;
+      }
     }
 
     _handleHudOrBasketTap(sx, sy) {
@@ -348,8 +356,8 @@
         if (this.peekGiraffeTimer === 0) this._updateCameraTarget();
       }
 
-      // Smooth spring-eased camera pan & zoom
-      const camEase = 1 - Math.exp(-dt * 2.6);
+      // Smooth gentle camera zoom & pan
+      const camEase = 1 - Math.exp(-dt * 1.9);
       this.camX = M.lerp(this.camX, this.targetCamX, camEase);
       this.camY = M.lerp(this.camY, this.targetCamY, camEase);
       this.camZoom = M.lerp(this.camZoom, this.targetCamZoom, camEase);
@@ -367,6 +375,8 @@
       const scale = this._getScale();
       const camLeft = this.camX;
       const camRight = this.camX + this.viewW / scale;
+      const camTop = this.camY;
+      const camBottom = this.camY + this.viewH / scale;
 
       ctx.save();
       ctx.scale(this.dpr, this.dpr);
@@ -377,7 +387,15 @@
       ctx.translate(-this.camX, -this.camY);
 
       // 1. Living sky, cabin interior, window, mug steam, mossy hills, brook & background pine trees
-      this.world.drawBackground(ctx, camLeft, camRight, this.time, this.scarf.wraps.length);
+      this.world.drawBackground(
+        ctx,
+        camLeft,
+        camRight,
+        this.time,
+        this.scarf.wraps.length,
+        camTop,
+        camBottom
+      );
 
       // 2. Permanent meandering knitted scarf river (O(1) cached chunks + live tip + tassels!)
       this.scarf.draw(ctx, camLeft, camRight, this.time);
@@ -397,7 +415,7 @@
       this.animals.draw(ctx, this.time);
 
       // 5. Foreground snowy tufts, front felt pines, flying yarn threads, sparkles & falling snow
-      this.world.drawForeground(ctx, camLeft, camRight, this.time);
+      this.world.drawForeground(ctx, camLeft, camRight, this.time, camTop, camBottom);
 
       ctx.restore();
 
@@ -416,8 +434,7 @@
       );
 
       // --- Screen-space tactile drag trail, long-press stitch ring & gentle idle circle hint ---
-      const hintWorld =
-        this.scarf.wraps.length < 10 ? this.giraffe.getNeckCenter() : this.scarf.getTipPoint();
+      const hintWorld = this.giraffe.getNeckCenter();
       const hintScreen = this.worldToScreen(hintWorld.x, hintWorld.y);
       this.input.drawOverlays(
         ctx,
