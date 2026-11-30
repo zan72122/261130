@@ -300,6 +300,63 @@
       return sum / TUB_COLS;
     }
 
+    // Local tub foam height under a character (blends average & peak so Capybara rides up smoothly on foam hills)
+    getFoamHeightNear(x, halfWidth) {
+      const hw = halfWidth || 72;
+      const c0 = this._tubXToCol(x - hw);
+      const c1 = this._tubXToCol(x + hw);
+      let sum = 0;
+      let maxH = 0;
+      let count = 0;
+      for (let i = c0; i <= c1; i++) {
+        const h = this.tubCols[i] || 0;
+        sum += h;
+        if (h > maxH) maxH = h;
+        count++;
+      }
+      const avgH = count > 0 ? sum / count : 0;
+      return avgH * 0.65 + maxH * 0.35;
+    }
+
+    // Minimum Y center for a front tub foam lump so its top edge never overlaps above Capybara's chin
+    _getFrontLumpMinYForCapy(l, capy) {
+      if (!capy) return -Infinity;
+      const drawR = l.r * (l.grain > 0.55 ? 1.24 : 1.15) * Math.max(l.scale, 1) * 1.06;
+      const headCx = capy.x - 8;
+      const headHalfW = 104;
+      const dx = Math.abs(l.x - headCx);
+      const reach = headHalfW + drawR;
+      if (dx >= reach) return -Infinity;
+      let neededOffset;
+      if (dx <= headHalfW) {
+        neededOffset = drawR;
+      } else {
+        const out = dx - headHalfW;
+        neededOffset = Math.sqrt(Math.max(0, drawR * drawR - out * out));
+      }
+      return capy.y + 38 + neededOffset;
+    }
+
+    // Minimum Y center for tub foam lumps near the faucet so foam parts cleanly beneath the spout
+    _getLumpMinYForFaucet(l) {
+      const F = AWA.FAUCET;
+      const drawR = l.r * (l.grain > 0.55 ? 1.24 : 1.15) * Math.max(l.scale, 1);
+      const faucetCx = F.x + 6;
+      const faucetHalfW = 48;
+      const dx = Math.abs(l.x - faucetCx);
+      const reach = faucetHalfW + drawR * 0.85;
+      if (dx >= reach) return -Infinity;
+      let neededOffset;
+      if (dx <= faucetHalfW) {
+        neededOffset = drawR * 0.85;
+      } else {
+        const out = dx - faucetHalfW;
+        const rEff = drawR * 0.85;
+        neededOffset = Math.sqrt(Math.max(0, rEff * rEff - out * out));
+      }
+      return F.y + 44 + neededOffset;
+    }
+
     // Add persistent sculpted foam where the user drags/scrubs/taps!
     addFoamAt(x, y, amount, grain, opts) {
       const T = AWA.TUB;
@@ -394,6 +451,10 @@
         wobble: isHero ? 1.0 : 0.55,
         isHero: !!isHero,
       };
+      if (depth >= 0.48 && this._capyRef) {
+        lump.y = Math.max(lump.y, this._getFrontLumpMinYForCapy(lump, this._capyRef));
+      }
+      lump.y = Math.max(lump.y, this._getLumpMinYForFaucet(lump));
       this.tubLumps.push(lump);
 
       // Cap total persistent lumps cleanly for locked 60fps on iPad (keep oldest small ones merged)
@@ -570,7 +631,8 @@
       });
     }
 
-    update(dt, time, totalCount) {
+    update(dt, time, totalCount, capy) {
+      if (capy) this._capyRef = capy;
       // Smoothly update shower head position
       if (this.shower.active) {
         this.shower.headX += (this.shower.x - 42 - this.shower.headX) * Math.min(1, dt * 14);
@@ -614,12 +676,17 @@
       }
 
       // 3. Animate tub lumps (spring pop-in + follow heightfield + gentle breathing)
+      const activeCapy = capy || this._capyRef;
       for (const l of this.tubLumps) {
         l.scale += (1 - l.scale) * Math.min(1, dt * 8.5);
         l.wobble = Math.max(0, l.wobble - dt * 1.6);
         const surfY = this.getTubFoamTopY(l.x);
-        const desiredY = surfY + l.offsetY + l.depth * 32;
-        l.y += (desiredY - l.y) * Math.min(1, dt * 3.0);
+        let desiredY = surfY + l.offsetY + l.depth * 32;
+        if (l.depth >= 0.48 && activeCapy) {
+          desiredY = Math.max(desiredY, this._getFrontLumpMinYForCapy(l, activeCapy));
+        }
+        desiredY = Math.max(desiredY, this._getLumpMinYForFaucet(l));
+        l.y += (desiredY - l.y) * Math.min(1, dt * 3.5);
       }
 
       // 4. Animate rim cascade drapes slowly oozing down the wooden staves
@@ -694,15 +761,16 @@
       }
     }
 
-    _drawLump(ctx, l, time) {
+    _drawLump(ctx, l, time, overrideY) {
       const breathe = 1 + Math.sin(time * 1.9 + l.phase) * 0.032 + Math.sin(time * 11 + l.phase) * l.wobble * 0.08;
       const sx = l.scale * breathe;
       const sy = l.scale * (2 - breathe);
       const drawR = l.r * (l.grain > 0.55 ? 1.24 : 1.15);
       const sprite = l.grain > 0.55 ? this.fineSprites[l.tint] : this.domeSprites[l.tint];
+      const y = overrideY !== undefined ? overrideY : l.y;
 
       ctx.save();
-      ctx.translate(l.x, l.y);
+      ctx.translate(l.x, y);
       ctx.scale(sx, sy);
       ctx.drawImage(sprite, -drawR, -drawR, drawR * 2, drawR * 2);
       ctx.restore();
@@ -711,24 +779,34 @@
     // Layer 1: Back foam inside the tub (behind Capybara & Turtle)
     drawTubBackFoam(ctx, time) {
       // Base persistent creamy foam bed following tubCols heightfield so geography is ALWAYS unmistakably readable!
-      this._drawTubTerrainBed(ctx, time, true);
+      this._drawTubTerrainBed(ctx, time, true, null);
 
       for (const l of this.tubLumps) {
-        if (l.depth < 0.48) this._drawLump(ctx, l, time);
+        if (l.depth < 0.48) {
+          const drawY = Math.max(l.y, this._getLumpMinYForFaucet(l));
+          this._drawLump(ctx, l, time, drawY);
+        }
       }
     }
 
     // Layer 2: Front foam inside the tub (in front of Capybara's chin, tucked inside the front wooden rim!)
-    drawTubFrontFoam(ctx, time) {
-      this._drawTubTerrainBed(ctx, time, false);
+    drawTubFrontFoam(ctx, time, capy) {
+      const activeCapy = capy || this._capyRef;
+      this._drawTubTerrainBed(ctx, time, false, activeCapy);
 
       for (const l of this.tubLumps) {
-        if (l.depth >= 0.48) this._drawLump(ctx, l, time);
+        if (l.depth >= 0.48) {
+          let drawY = Math.max(l.y, this._getLumpMinYForFaucet(l));
+          if (activeCapy) {
+            drawY = Math.max(drawY, this._getFrontLumpMinYForCapy(l, activeCapy));
+          }
+          this._drawLump(ctx, l, time, drawY);
+        }
       }
     }
 
     // Draws the smooth sculptural scalloped foam mountain silhouette directly from tubCols[] (Axis 1 geography!)
-    _drawTubTerrainBed(ctx, time, isBack) {
+    _drawTubTerrainBed(ctx, time, isBack, capy) {
       const T = AWA.TUB;
       const avg = this.getAverageTubHeight();
       if (avg < 4) return;
@@ -743,14 +821,36 @@
       ctx.moveTo(leftX, T.waterY + baseDepth);
       for (let i = 0; i < TUB_COLS; i++) {
         const x = this._colToTubX(i);
-        // Keep front foam gently tucked below Capybara's face so Capybara stays adorably readable!
-        const capyDist = Math.abs(x - 924);
-        const frontFactor = (!isBack && capyDist < 120) ? 0.42 + (capyDist / 120) * 0.2 : 0.62;
-        const h = this.tubCols[i] * (isBack ? 0.94 : frontFactor);
+        const h = this.tubCols[i] * (isBack ? 0.94 : 0.85);
         const nx = AWA.clamp((x - T.cx) / T.rx, -1, 1);
         const curveY = T.waterY + Math.sqrt(Math.max(0, 1 - nx * nx)) * (isBack ? 8 : 34);
         const puff = Math.sin(i * 1.15 + time * 1.5) * 4;
-        ctx.lineTo(x, curveY - h + puff);
+        let yPos = curveY - h + puff;
+
+        // Keep front foam strictly at or below Capybara's chin so head, face & ears never hide!
+        if (!isBack && capy) {
+          const dx = Math.abs(x - (capy.x - 8));
+          if (dx < 168) {
+            const blend = 1 - AWA.smoothstep(98, 168, dx);
+            const minY = capy.y + 38;
+            if (yPos < minY) {
+              yPos = AWA.lerp(yPos, minY, blend);
+            }
+          }
+        }
+
+        // Gently dip foam right below the faucet spout so the faucet stays clear & inviting
+        const F = AWA.FAUCET;
+        const fdx = Math.abs(x - (F.x + 6));
+        if (fdx < 104) {
+          const fBlend = 1 - AWA.smoothstep(52, 104, fdx);
+          const fMinY = F.y + 46;
+          if (yPos < fMinY) {
+            yPos = AWA.lerp(yPos, fMinY, fBlend);
+          }
+        }
+
+        ctx.lineTo(x, yPos);
       }
       ctx.lineTo(rightX, T.waterY + baseDepth);
       ctx.closePath();
