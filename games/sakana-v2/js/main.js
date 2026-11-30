@@ -42,7 +42,6 @@
     let dpr = 1;
     let simTime = 0;
     let lastFrameAt = 0;
-    let ambientShiftTimer = 18;
 
     function resize() {
       width = Math.max(1, global.innerWidth || canvas.clientWidth || 1280);
@@ -98,19 +97,12 @@
         audio.playMilestone('midnight');
       }
 
-      // 60 fish: Grand cruising Whale formation activates + Baby Sea Turtles join!
+      // 60 fish: Grand cruising Whale formation activates (18s full crossing -> returns to vortex) + Baby Sea Turtles!
       if (!state.milestones.m60 && n >= 60) {
         state.milestones.m60 = true;
         creatures.ensureJellyfishCount(5);
         creatures.spawnBabyTurtles();
-        formations.whaleCruiseActive = true;
-        formations.setFormation(
-          'whale',
-          simTime,
-          (name) => audio.playFormationArpeggio(name),
-          { force: true, holdDuration: 12.0 }
-        );
-        ambientShiftTimer = 14;
+        formations.startWhaleCruise(simTime, (name) => audio.playFormationArpeggio(name));
         audio.playMilestone('whale');
       }
 
@@ -139,16 +131,15 @@
           env.spawnTapBubbles(x, y, 1);
         }
       },
-      onFormationGesture(pattern) {
+      onFormationGesture(pattern, x, y, meta) {
         formations.setFormation(
           pattern,
           simTime,
           (name) => {
             audio.playFormationArpeggio(name);
           },
-          { force: true, holdDuration: 8.5 }
+          { force: true, dir: meta && meta.dir }
         );
-        ambientShiftTimer = 14;
       }
     });
 
@@ -167,23 +158,10 @@
       const targetDepth = state.fishCount < 20 ? 0.0 : state.fishCount < 45 ? 0.5 : 1.0;
       state.depth = damp(state.depth, targetDepth, 0.65, dt);
 
-      // Keep world gently evolving during extended idle, strictly honoring >= 6s formation holds!
-      if (inputMgr.idleSeconds > 12 && !formations.isHolding(simTime)) {
-        ambientShiftTimer -= dt;
-        if (ambientShiftTimer <= 0) {
-          ambientShiftTimer = 11;
-          const pool = formations.whaleCruiseActive
-            ? ['vortex', 'whale', 'ribbon', 'heart']
-            : ['vortex', 'ribbon', 'heart', 'whale'];
-          const next = pool[(pool.indexOf(formations.active) + 1) % pool.length];
-          formations.setFormation(next, simTime, null, { isAuto: true, holdDuration: 10.0 });
-        }
-      } else if (inputMgr.idleSeconds <= 12) {
-        ambientShiftTimer = 11;
-      }
-
-      // Update formation engine
-      formations.update(dt, simTime, state);
+      // Update formation engine (persistent base state; only drag gestures or 60-fish whale cruise switch it!)
+      formations.update(dt, simTime, state, (name) => {
+        audio.playFormationArpeggio(name);
+      });
 
       // Update environment (bubbles, dust, plankton, chest opening, shells, crabs)
       env.update(dt, simTime, state, school.center, formations, () => {
