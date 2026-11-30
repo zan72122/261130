@@ -16,9 +16,10 @@ export class ParticleSystem {
     this.root = new THREE.Group();
     this.scene.add(this.root);
 
-    this._initSteamPool(64);
+    this._initSteamPool(80);
     this._initPetalPool(80);
-    this._initSparklePool(80);
+    this._initSparklePool(110);
+    this._initConfettiPool(280);
     this._initRipplePool(20);
     this._initFireflies(26);
   }
@@ -104,6 +105,38 @@ export class ParticleSystem {
       });
     }
     this.sparkleCursor = 0;
+  }
+
+  _initConfettiPool(maxCount) {
+    // Vivid, clearly visible celebration confetti strips fluttering over the station & whole town!
+    const geo = new THREE.PlaneGeometry(0.24, 0.14);
+    const mat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.96,
+    });
+    this.confettiMesh = new THREE.InstancedMesh(geo, mat, maxCount);
+    this.confettiMesh.frustumCulled = false;
+    this.root.add(this.confettiMesh);
+
+    this.confetti = [];
+    for (let i = 0; i < maxCount; i++) {
+      this.confetti.push({
+        alive: false,
+        age: 0,
+        life: 4.5,
+        pos: new THREE.Vector3(),
+        vel: new THREE.Vector3(),
+        rot: new THREE.Vector3(),
+        rotVel: new THREE.Vector3(),
+        phase: Math.random() * Math.PI * 2,
+        scale: 1,
+        landed: false,
+        color: new THREE.Color(0xff4b6e),
+      });
+    }
+    this.confettiCursor = 0;
   }
 
   _initRipplePool(maxCount) {
@@ -193,6 +226,65 @@ export class ParticleSystem {
       p.pos.copy(pos);
       p.vel.set(Math.cos(a) * spd, 1.1 + Math.random() * 1.3, Math.sin(a) * spd);
       p.color.setHex(colorHex);
+    }
+  }
+
+  spawnConfettiBurst(pos, count = 42, spread = 2.6, upward = 4.6) {
+    const palette = [
+      0xff3b5c, // festive crimson
+      0xffd93d, // bright gold
+      0x38bdf8, // sky blue
+      0x4ade80, // spring green
+      0xf472b6, // sakura pink
+      0xff8a2b, // tangerine
+      0xc084fc, // lavender
+      0xfffdf5, // crisp white
+    ];
+    for (let i = 0; i < count; i++) {
+      const p = this.confetti[this.confettiCursor];
+      this.confettiCursor = (this.confettiCursor + 1) % this.confetti.length;
+      const a = Math.random() * Math.PI * 2;
+      const spd = (0.25 + Math.random() * 0.85) * spread;
+      p.alive = true;
+      p.age = 0;
+      p.life = 4.2 + Math.random() * 2.4;
+      p.pos.set(
+        pos.x + (Math.random() - 0.5) * 0.8,
+        pos.y + Math.random() * 0.5,
+        pos.z + (Math.random() - 0.5) * 0.8
+      );
+      p.vel.set(
+        Math.cos(a) * spd,
+        upward * (0.55 + Math.random() * 0.65),
+        Math.sin(a) * spd
+      );
+      p.rot.set(Math.random() * Math.PI, Math.random() * Math.PI, Math.random() * Math.PI);
+      p.rotVel.set(
+        (Math.random() - 0.5) * 10,
+        (Math.random() - 0.5) * 10,
+        (Math.random() - 0.5) * 10
+      );
+      p.phase = Math.random() * Math.PI * 2;
+      p.scale = 0.85 + Math.random() * 0.55;
+      p.landed = false;
+      p.color.setHex(palette[Math.floor(Math.random() * palette.length)]);
+    }
+  }
+
+  spawnTownConfettiCelebration() {
+    // Big fountain right over the Station + bursts across the entire town!
+    this.spawnConfettiBurst(new THREE.Vector3(-1.35, 2.0, -3.1), 76, 3.2, 5.2);
+    const townSpots = [
+      new THREE.Vector3(2.35, 1.8, 0.55),   // Bakery
+      new THREE.Vector3(-5.0, 1.8, -4.6),   // West cottages
+      new THREE.Vector3(3.8, 1.8, -4.6),    // East cottages
+      new THREE.Vector3(1.2, 2.2, -5.5),    // Schoolhouse
+      new THREE.Vector3(-3.0, 1.8, 3.3),    // Pond / Bridge
+      new THREE.Vector3(5.6, 2.1, 4.9),     // Clock tower / Park
+      new THREE.Vector3(3.5, 1.7, 7.2),     // Foreground crossing
+    ];
+    for (let i = 0; i < townSpots.length; i++) {
+      this.spawnConfettiBurst(townSpots[i], 24, 2.8, 4.4);
     }
   }
 
@@ -324,6 +416,55 @@ export class ParticleSystem {
     }
     this.sparkleMesh.instanceMatrix.needsUpdate = true;
     if (this.sparkleMesh.instanceColor) this.sparkleMesh.instanceColor.needsUpdate = true;
+
+    // 3b. Festive tumbling celebration confetti
+    for (let i = 0; i < this.confetti.length; i++) {
+      const p = this.confetti[i];
+      if (!p.alive) {
+        dummy.scale.set(0, 0, 0);
+        dummy.updateMatrix();
+        this.confettiMesh.setMatrixAt(i, dummy.matrix);
+        continue;
+      }
+      p.age += dt;
+      if (p.age >= p.life) {
+        p.alive = false;
+        dummy.scale.set(0, 0, 0);
+        dummy.updateMatrix();
+        this.confettiMesh.setMatrixAt(i, dummy.matrix);
+        continue;
+      }
+      const t = p.age / p.life;
+      if (!p.landed) {
+        // Air drag + gentle gravity so confetti blooms up fast then flutters slowly down
+        p.vel.x *= Math.max(0, 1 - dt * 1.4);
+        p.vel.z *= Math.max(0, 1 - dt * 1.4);
+        p.vel.y = Math.max(-0.95, p.vel.y - 4.2 * dt);
+        p.pos.x += (p.vel.x + Math.sin(time * 4.5 + p.phase) * 0.65) * dt;
+        p.pos.y += p.vel.y * dt;
+        p.pos.z += (p.vel.z + Math.cos(time * 3.8 + p.phase) * 0.65) * dt;
+        p.rot.x += p.rotVel.x * dt;
+        p.rot.y += p.rotVel.y * dt;
+        p.rot.z += p.rotVel.z * dt;
+
+        const overPond = this._isOverPond(p.pos.x, p.pos.z);
+        const groundY = overPond ? -0.09 : 0.11;
+        if (p.pos.y <= groundY) {
+          p.pos.y = groundY;
+          p.landed = true;
+          p.rot.set(-Math.PI / 2, p.phase, 0);
+        }
+      }
+      const fade = t > 0.78 ? 1 - (t - 0.78) / 0.22 : 1;
+      dummy.position.copy(p.pos);
+      dummy.rotation.set(p.rot.x, p.rot.y, p.rot.z);
+      dummy.scale.setScalar(Math.max(0.001, p.scale * fade));
+      dummy.updateMatrix();
+      this.confettiMesh.setMatrixAt(i, dummy.matrix);
+      this.confettiMesh.setColorAt(i, p.color);
+    }
+    this.confettiMesh.instanceMatrix.needsUpdate = true;
+    if (this.confettiMesh.instanceColor) this.confettiMesh.instanceColor.needsUpdate = true;
 
     // 4. Water ripples expanding & fading
     for (let i = 0; i < this.ripples.length; i++) {
