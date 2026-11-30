@@ -37,11 +37,11 @@
       this.h = h;
       this._buildReefLayout();
       if (this.plankton.length === 0) {
-        this._buildPlankton(75);
+        this._buildPlankton(36);
       } else {
         for (let i = 0; i < this.plankton.length; i++) {
           this.plankton[i].x = clamp(this.plankton[i].nx * w, 10, w - 10);
-          this.plankton[i].y = clamp(this.plankton[i].ny * h, h * 0.45, h * 0.96);
+          this.plankton[i].y = clamp(this.plankton[i].ny * h, h * 0.08, h * 0.96);
         }
       }
     }
@@ -76,21 +76,21 @@
       }
     }
 
-    _makePlankton(festivalStar) {
+    _makePlankton(fullColumn) {
       const nx = rand(0.04, 0.96);
-      const ny = festivalStar ? rand(0.12, 0.92) : rand(0.62, 0.94);
+      const ny = fullColumn ? rand(0.08, 0.94) : rand(0.64, 0.94);
       return {
         nx,
         ny,
         x: nx * this.w,
         y: ny * this.h,
-        r: rand(1.6, 3.9),
+        r: rand(1.6, 4.1),
         phase: rand(0, TAU),
-        twinkleSpeed: rand(1.3, 3.2),
+        twinkleSpeed: rand(1.6, 3.8),
         driftX: rand(-6, 6),
-        driftY: rand(-4, 2.5),
+        driftY: rand(-5, 2.5),
         eatenCooldown: 0,
-        festivalStar: !!festivalStar
+        festivalStar: !!fullColumn
       };
     }
 
@@ -164,20 +164,44 @@
         });
       }
 
-      // Interactive seafloor seashells (open gently when school swims overhead)
-      const shellXs = [0.16, 0.31, 0.36, 0.52, 0.60, 0.71, 0.84];
+      // Interactive seafloor seashells (spaced clear of the treasure chest at nx=0.44)
+      const shellXs = [0.14, 0.27, 0.59, 0.70, 0.85];
       for (let i = 0; i < shellXs.length; i++) {
         this.shells.push({
           nx: shellXs[i],
-          ny: 0.942 + (rng() - 0.5) * 0.025,
-          size: lerp(15, 24, rng()),
+          ny: 0.944 + (rng() - 0.5) * 0.022,
+          size: lerp(15, 23, rng()),
           open: 0,
           targetOpen: 0,
           flip: rng() < 0.5 ? -1 : 1
         });
       }
 
-      // Scattered gold coins around the treasure chest (visible once chest opens!)
+      // Two independent seafloor crabs living near the outer reefs (present from start, well away from chest)
+      if (this.crabs.length === 0) {
+        this.crabs = [
+          {
+            nx: 0.75,
+            homeNx: 0.75,
+            ny: 0.946,
+            dir: -1,
+            walkPhase: 0,
+            wave: 0,
+            size: 15.5
+          },
+          {
+            nx: 0.20,
+            homeNx: 0.20,
+            ny: 0.942,
+            dir: 1,
+            walkPhase: 2.1,
+            wave: 0,
+            size: 13
+          }
+        ];
+      }
+
+      // Scattered gold coins around the treasure chest (visible ONLY once chest opens at 30-fish vortex!)
       this.chestCoins = [];
       for (let i = 0; i < 24; i++) {
         this.chestCoins.push({
@@ -197,39 +221,17 @@
       // Spawn celebratory floating gold coin sparkles
       const cx = this.chest.x * this.w;
       const cy = this.chest.y * this.h - 14;
-      for (let i = 0; i < 26; i++) {
+      for (let i = 0; i < 28; i++) {
         this.coinSparks.push({
           x: cx + rand(-24, 24),
           y: cy + rand(-10, 6),
           vx: rand(-48, 52),
-          vy: rand(-95, -28),
-          r: rand(2.5, 5.2),
+          vy: rand(-98, -30),
+          r: rand(2.6, 5.4),
           life: 1.0,
           decay: rand(0.32, 0.55)
         });
       }
-
-      // Two cute seafloor crabs move in near the treasure chest!
-      this.crabs = [
-        {
-          nx: this.chest.x + 0.095,
-          homeNx: this.chest.x + 0.11,
-          ny: 0.945,
-          dir: 1,
-          walkPhase: 0,
-          wave: 0,
-          size: 16
-        },
-        {
-          nx: this.chest.x - 0.11,
-          homeNx: this.chest.x - 0.125,
-          ny: 0.942,
-          dir: -1,
-          walkPhase: 2.1,
-          wave: 0,
-          size: 13.5
-        }
-      ];
 
       if (onOpenCallback) onOpenCallback();
     }
@@ -291,12 +293,17 @@
         d.ny = (d.ny + d.vy * dt + 1) % 1;
       }
 
-      // 3. Bioluminescent plankton scales dynamically with Calm mood & Depth & 80-fish Night Festival!
-      const calmBonus = clamp(-state.mood, 0, 1) * 35;
-      const festivalBonus = state.festivalActive ? 95 : 0;
-      const targetPlankton = Math.round(62 + state.depth * 34 + calmBonus + festivalBonus);
+      // 3. Bioluminescent plankton scales dramatically with Depth (Midnight hero!) & Calm mood & 80-fish Festival
+      const depthPlankton =
+        state.depth < 0.5
+          ? lerp(34, 78, state.depth * 2)
+          : lerp(78, 155, (state.depth - 0.5) * 2);
+      const calmBonus = clamp(-state.mood, 0, 1) * 24;
+      const festivalBonus = state.festivalActive ? 72 : 0;
+      const targetPlankton = Math.round(depthPlankton + calmBonus + festivalBonus);
+      const deepOcean = state.depth > 0.62 || state.festivalActive;
       while (this.plankton.length < targetPlankton) {
-        this.plankton.push(this._makePlankton(state.festivalActive && Math.random() < 0.65));
+        this.plankton.push(this._makePlankton(deepOcean && Math.random() < 0.8));
       }
       if (this.plankton.length > targetPlankton + 15) {
         this.plankton.length = targetPlankton + 15;
@@ -308,31 +315,34 @@
         if (p.eatenCooldown > 0) {
           p.eatenCooldown -= dt;
         }
+        const upwardDrift = deepOcean && !p.festivalStar ? -9 : 0;
         p.x += (p.driftX + Math.sin(time * 0.45 + p.phase) * 5.5) * dt;
-        p.y += (p.driftY + Math.cos(time * 0.35 + p.phase) * 3.5) * dt;
+        p.y += (p.driftY + upwardDrift + Math.cos(time * 0.35 + p.phase) * 3.5) * dt;
 
         // Soft bounds
         if (p.x < 12) p.x = w - 16;
         if (p.x > w - 12) p.x = 16;
-        const minY = p.festivalStar ? h * 0.09 : h * 0.56;
+        const minY = (p.festivalStar || deepOcean) ? h * 0.08 : h * 0.60;
         if (p.y < minY) p.y = h * 0.92;
         if (p.y > h * 0.95) p.y = minY + 12;
         p.nx = p.x / Math.max(1, w);
         p.ny = p.y / Math.max(1, h);
       }
 
-      // 4. Treasure chest opening condition at 30+ fish
+      // 4. Treasure chest opens ONLY at 30+ fish when the school forms a VORTEX overhead!
       this.chest.glintPhase += dt * 2.4;
       if (!this.chest.isOpen && state.fishCount >= 30) {
         const chestX = this.chest.x * w;
         const chestY = this.chest.y * h;
         const dx = Math.abs(schoolCenter.x - chestX);
-        const aboveChest = dx < w * 0.32 && schoolCenter.y < chestY;
-        const vortexBonus = formationEngine.weights.vortex > 0.35 ? 1.0 : 0.45;
-        if (aboveChest) {
-          this.chest.swirlCharge += dt * vortexBonus;
+        const aboveChest = dx < w * 0.35 && schoolCenter.y < chestY;
+        const isVortex = formationEngine.active === 'vortex' && formationEngine.weights.vortex > 0.55;
+        if (aboveChest && isVortex) {
+          this.chest.swirlCharge += dt;
+        } else {
+          this.chest.swirlCharge = Math.max(0, this.chest.swirlCharge - dt * 0.35);
         }
-        if (this.chest.swirlCharge >= 1.15) {
+        if (this.chest.swirlCharge >= 1.0) {
           this.openTreasureChest(onChestOpen);
         }
       }
@@ -405,26 +415,27 @@
       ctx.fillStyle = bg;
       ctx.fillRect(0, 0, w, h);
 
-      // 2. Soft volumetric atmospheric haze behind the central vortex
+      // 2. Soft volumetric atmospheric haze behind the central vortex (dims significantly in midnight)
       ctx.save();
       ctx.globalCompositeOperation = 'screen';
       const hazeX = w * 0.48;
       const hazeY = h * 0.46;
       const hazeR = Math.max(w, h) * 0.52;
+      const hazeA = pal.hazeAlpha !== undefined ? pal.hazeAlpha : 0.34;
       const hg = ctx.createRadialGradient(hazeX, hazeY, 0, hazeX, hazeY, hazeR);
-      hg.addColorStop(0, rgbStr(pal.haze, 0.34));
-      hg.addColorStop(0.55, rgbStr(pal.haze, 0.12));
+      hg.addColorStop(0, rgbStr(pal.haze, hazeA));
+      hg.addColorStop(0.55, rgbStr(pal.haze, hazeA * 0.35));
       hg.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = hg;
       ctx.fillRect(0, 0, w, h);
 
-      // 3. Rippling liquid-gold water surface at the top (recedes upward gently with depth!)
-      const surfaceOffsetY = -depth * h * 0.055;
-      if (pal.surfaceVisibility > 0.1) {
-        const surfH = h * 0.095;
+      // 3. Rippling liquid-gold water surface at the top (recedes & vanishes as we dive deeper!)
+      const surfaceOffsetY = -depth * h * 0.065;
+      if (pal.surfaceVisibility > 0.05) {
+        const surfH = h * 0.105;
         const sg = ctx.createLinearGradient(0, surfaceOffsetY, 0, surfaceOffsetY + surfH);
-        sg.addColorStop(0, rgbStr(pal.rayCore, 0.42 * pal.surfaceVisibility));
-        sg.addColorStop(0.42, rgbStr(pal.rayEdge, 0.18 * pal.surfaceVisibility));
+        sg.addColorStop(0, rgbStr(pal.rayCore, 0.48 * pal.surfaceVisibility));
+        sg.addColorStop(0.42, rgbStr(pal.rayEdge, 0.22 * pal.surfaceVisibility));
         sg.addColorStop(1, 'rgba(0,0,0,0)');
         ctx.fillStyle = sg;
         ctx.fillRect(0, 0, w, surfH);
@@ -434,7 +445,7 @@
           const rx = ((i * 0.083 + Math.sin(time * 0.32 + i * 1.7) * 0.025) % 1) * w;
           const ry = surfaceOffsetY + (0.008 + (i % 4) * 0.012) * h + Math.sin(time * 1.1 + i) * 3;
           const rw = (36 + (i % 3) * 28) * (1 - (rx / w) * 0.35);
-          const alpha = (0.14 + 0.1 * Math.sin(time * 1.4 + i * 2.1)) * pal.surfaceVisibility;
+          const alpha = (0.16 + 0.1 * Math.sin(time * 1.4 + i * 2.1)) * pal.surfaceVisibility;
           ctx.fillStyle = rgbStr(pal.rayCore, alpha);
           ctx.beginPath();
           ctx.ellipse(rx, ry, rw, 2.2 + (i % 2), 0, 0, TAU);
@@ -442,39 +453,44 @@
         }
       }
 
-      // 4. Diagonal golden sunbeams piercing from top-left down toward center-right
-      const rayAngleOffset = Math.sin(time * 0.14) * w * 0.055;
-      const shafts = [
-        { x0: 0.04, wTop: 0.045, wBot: 0.13, len: 0.86, phase: 0.2, power: 0.17 },
-        { x0: 0.14, wTop: 0.065, wBot: 0.18, len: 0.95, phase: 1.4, power: 0.23 },
-        { x0: 0.25, wTop: 0.075, wBot: 0.21, len: 0.98, phase: 2.6, power: 0.26 },
-        { x0: 0.36, wTop: 0.055, wBot: 0.16, len: 0.88, phase: 3.8, power: 0.19 },
-        { x0: 0.48, wTop: 0.045, wBot: 0.13, len: 0.75, phase: 5.0, power: 0.13 }
-      ];
+      // 4. Diagonal golden sunbeams (thick & luminous at surface -> thin & dim at twilight -> nearly gone at midnight!)
+      if (pal.rayStrength > 0.02) {
+        const rayAngleOffset = Math.sin(time * 0.14) * w * 0.055;
+        const widthScale = pal.rayWidthScale !== undefined ? pal.rayWidthScale : 1.0;
+        const shafts = [
+          { x0: 0.04, wTop: 0.048, wBot: 0.14, len: 0.88, phase: 0.2, power: 0.18 },
+          { x0: 0.14, wTop: 0.068, wBot: 0.19, len: 0.96, phase: 1.4, power: 0.25 },
+          { x0: 0.25, wTop: 0.078, wBot: 0.22, len: 0.99, phase: 2.6, power: 0.28 },
+          { x0: 0.36, wTop: 0.058, wBot: 0.17, len: 0.90, phase: 3.8, power: 0.20 },
+          { x0: 0.48, wTop: 0.046, wBot: 0.14, len: 0.78, phase: 5.0, power: 0.14 }
+        ];
 
-      for (let i = 0; i < shafts.length; i++) {
-        const s = shafts[i];
-        const sway = Math.sin(time * 0.22 + s.phase) * w * 0.024;
-        const pulse = 0.78 + 0.22 * Math.sin(time * 0.36 + s.phase * 1.5);
-        const topX = s.x0 * w + sway;
-        const botY = s.len * h;
-        const slant = botY * 0.62 + rayAngleOffset;
-        const botX = topX + slant;
+        for (let i = 0; i < shafts.length; i++) {
+          const s = shafts[i];
+          const sway = Math.sin(time * 0.22 + s.phase) * w * 0.024;
+          const pulse = 0.78 + 0.22 * Math.sin(time * 0.36 + s.phase * 1.5);
+          const topX = s.x0 * w + sway;
+          const botY = s.len * h * lerp(1.0, 0.72, depth);
+          const slant = botY * 0.62 + rayAngleOffset;
+          const botX = topX + slant;
+          const topHalf = s.wTop * w * 0.5 * widthScale;
+          const botHalf = s.wBot * w * 0.5 * widthScale;
 
-        const grad = ctx.createLinearGradient(topX, 0, botX, botY);
-        const a0 = s.power * pulse * pal.rayStrength;
-        grad.addColorStop(0, rgbStr(pal.rayCore, a0 * 1.15));
-        grad.addColorStop(0.45, rgbStr(pal.rayEdge, a0 * 0.62));
-        grad.addColorStop(1, 'rgba(0,0,0,0)');
+          const grad = ctx.createLinearGradient(topX, 0, botX, botY);
+          const a0 = clamp(s.power * pulse * pal.rayStrength, 0, 0.55);
+          grad.addColorStop(0, rgbStr(pal.rayCore, a0 * 1.15));
+          grad.addColorStop(0.45, rgbStr(pal.rayEdge, a0 * 0.62));
+          grad.addColorStop(1, 'rgba(0,0,0,0)');
 
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.moveTo(topX - s.wTop * w * 0.5, -10);
-        ctx.lineTo(topX + s.wTop * w * 0.5, -10);
-        ctx.lineTo(botX + s.wBot * w * 0.5, botY);
-        ctx.lineTo(botX - s.wBot * w * 0.5, botY);
-        ctx.closePath();
-        ctx.fill();
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.moveTo(topX - topHalf, -10);
+          ctx.lineTo(topX + topHalf, -10);
+          ctx.lineTo(botX + botHalf, botY);
+          ctx.lineTo(botX - botHalf, botY);
+          ctx.closePath();
+          ctx.fill();
+        }
       }
       ctx.restore();
     }
@@ -503,14 +519,15 @@
       const w = this.w;
       const h = this.h;
 
-      // 1. Floating underwater dust catching sunbeams
+      // 1. Floating underwater dust catching sunbeams (bright in surface, nearly invisible in midnight)
       ctx.save();
+      const dustVis = lerp(0.50, 0.07, state.depth);
       for (let i = 0; i < this.dust.length; i++) {
         const d = this.dust[i];
         const x = d.nx * w;
         const y = d.ny * h;
         const twinkle = 0.25 + 0.35 * Math.sin(time * 0.9 + d.phase);
-        ctx.fillStyle = rgbStr(pal.rayCore, twinkle * 0.45);
+        ctx.fillStyle = rgbStr(pal.rayCore, twinkle * dustVis);
         ctx.beginPath();
         ctx.arc(x, y, d.r, 0, TAU);
         ctx.fill();
@@ -534,16 +551,20 @@
         ctx.fill();
       }
 
-      // 3. Bioluminescent Plankton (starry glow using pre-baked warmStar sprite — 60fps fast!)
+      // 3. Bioluminescent Plankton (subtle at surface, twinkling starry sea in Midnight!)
       ctx.globalCompositeOperation = 'lighter';
       const star = Sprites.warmStar;
       const bio = pal.bioStrength * (state.festivalActive ? 1.28 : 1.0);
+      const chestX = this.chest.x * w;
+      const chestY = this.chest.y * h;
       for (let i = 0; i < this.plankton.length; i++) {
         const p = this.plankton[i];
         if (p.eatenCooldown > 0) continue;
-        const tw = 0.45 + 0.55 * Math.sin(p.phase);
-        const alpha = clamp(tw * 0.72 * bio, 0.08, 0.98);
-        const sz = p.r * (4.2 + tw * 2.4);
+        // Keep closed treasure chest completely dark (prevent stray plankton from looking like chest glow)
+        if (!this.chest.isOpen && Math.abs(p.x - chestX) < 54 && p.y > chestY - 46) continue;
+        const tw = Math.pow(0.5 + 0.5 * Math.sin(p.phase), 1.45);
+        const alpha = clamp((0.12 + tw * 0.85) * 0.68 * bio, 0.03, 0.98);
+        const sz = p.r * (3.6 + tw * (2.6 + state.depth * 1.4));
         ctx.globalAlpha = alpha;
         ctx.drawImage(star, p.x - sz * 0.5, p.y - sz * 0.5, sz, sz);
       }
@@ -773,15 +794,18 @@
         ctx.restore();
       }
 
-      // Chest back lid (hinges open smoothly)
+      // Chest back lid (stays shut & dark until 30-fish vortex milestone; hinges wide open when unlocked)
       ctx.save();
       ctx.translate(-32, -16);
-      const lidTilt = -open * 0.92;
+      const lidTilt = -open * 1.12;
       ctx.rotate(lidTilt);
 
+      const strokeAlpha = lerp(0.24, 0.64, open);
+      const bandAlpha = lerp(0.18, 0.50, open);
+
       // Curved wooden chest lid silhouette
-      ctx.fillStyle = '#0c1526';
-      ctx.strokeStyle = rgbStr(pal.reefRim, 0.58);
+      ctx.fillStyle = open > 0.05 ? '#0c1526' : '#060e1c';
+      ctx.strokeStyle = rgbStr(pal.reefRim, strokeAlpha);
       ctx.lineWidth = 1.6;
       ctx.beginPath();
       ctx.moveTo(0, 0);
@@ -793,7 +817,7 @@
       ctx.stroke();
 
       // Brass lid bands
-      ctx.strokeStyle = rgbStr(pal.reefRim, 0.45);
+      ctx.strokeStyle = rgbStr(pal.reefRim, bandAlpha);
       ctx.beginPath();
       ctx.moveTo(14, -18);
       ctx.lineTo(14, 0);
@@ -802,7 +826,7 @@
       ctx.stroke();
       ctx.restore();
 
-      // Pile of gleaming gold coins inside chest when open
+      // Pile of gleaming gold coins inside chest (ONLY visible when open!)
       if (open > 0.08) {
         ctx.save();
         ctx.globalAlpha = open;
@@ -819,8 +843,8 @@
       }
 
       // Chest lower body (angled perspective silhouette like concept image)
-      ctx.fillStyle = '#091120';
-      ctx.strokeStyle = rgbStr(pal.reefRim, 0.62);
+      ctx.fillStyle = open > 0.05 ? '#091120' : '#050b18';
+      ctx.strokeStyle = rgbStr(pal.reefRim, strokeAlpha);
       ctx.lineWidth = 1.6;
       ctx.beginPath();
       ctx.moveTo(-32, -16);
@@ -831,8 +855,8 @@
       ctx.fill();
       ctx.stroke();
 
-      // Chest brass trim & keyhole clasp
-      ctx.strokeStyle = rgbStr(pal.reefRim, 0.46);
+      // Chest brass trim & keyhole clasp (unlit muted metal when closed; bright gold only when opened!)
+      ctx.strokeStyle = rgbStr(pal.reefRim, bandAlpha);
       ctx.lineWidth = 1.4;
       ctx.beginPath();
       ctx.moveTo(-18, -16);
@@ -841,8 +865,11 @@
       ctx.lineTo(17, 16);
       ctx.stroke();
 
-      const claspGlow = open > 0.1 ? 0.95 : 0.45 + 0.25 * Math.sin(this.chest.glintPhase);
-      ctx.fillStyle = `rgba(${rim[0]},${rim[1]},${rim[2]},${claspGlow.toFixed(2)})`;
+      if (open > 0.08) {
+        ctx.fillStyle = `rgba(${rim[0]},${rim[1]},${rim[2]},${clamp(open * 0.95, 0.2, 0.95).toFixed(2)})`;
+      } else {
+        ctx.fillStyle = rgbStr(pal.reefRim, 0.22);
+      }
       ctx.fillRect(-4.5, -18, 9, 8);
 
       ctx.restore();
@@ -945,20 +972,20 @@
           ctx.restore();
         }
 
-        // Crab shell silhouette + golden dorsal rim
+        // Crab shell silhouette + subtle dorsal rim (independent reef creature, not treasure glow)
         ctx.fillStyle = '#071122';
-        ctx.strokeStyle = rgbStr(pal.fishRimBright, 0.65);
-        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = rgbStr(pal.reefRim, 0.48);
+        ctx.lineWidth = 1.4;
         ctx.beginPath();
         ctx.ellipse(0, 0, s * 0.65, s * 0.42, 0, 0, TAU);
         ctx.fill();
         ctx.stroke();
 
-        // Cute golden eye glints
-        ctx.fillStyle = rgbStr(pal.fishRimBright, 0.9);
+        // Subtle eye glints
+        ctx.fillStyle = rgbStr(pal.reefRim, 0.68);
         ctx.beginPath();
-        ctx.arc(-s * 0.22, -s * 0.38, 1.8, 0, TAU);
-        ctx.arc(s * 0.22, -s * 0.38, 1.8, 0, TAU);
+        ctx.arc(-s * 0.22, -s * 0.38, 1.5, 0, TAU);
+        ctx.arc(s * 0.22, -s * 0.38, 1.5, 0, TAU);
         ctx.fill();
 
         ctx.restore();
