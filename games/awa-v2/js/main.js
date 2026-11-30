@@ -420,7 +420,7 @@
 
       // Update subsystems
       this.room.update(dt, this.time, lighting);
-      this.foam.update(dt, this.time, this.totalCount);
+      this.foam.update(dt, this.time, this.totalCount, this.cast.capy);
       this.cast.update(dt, this.time, this.foam, this.tempo, this.totalCount);
 
       // Update sparkles
@@ -487,13 +487,16 @@
       this.cast.drawTubCharacters(ctx, this.time);
 
       // 4. Front foam inside the tub (in front of Capybara's chin, nestled inside wooden rim!)
-      this.foam.drawTubFrontFoam(ctx, this.time);
+      this.foam.drawTubFrontFoam(ctx, this.time, this.cast.capy);
 
       // 5. Curved wooden & mosaic front bathtub wall
       this.room.drawTubFront(ctx);
 
       // 6. Wet drip traces, rim cascade foam, floor overflow mounds, & Iconic Hokusai Curling Wave!
       this.foam.drawForegroundFoamAndWave(ctx, this.time, lighting);
+
+      // 6.5. Retro Sento Faucet kept in front of foam so it stays 100% visible & clickable
+      this.room.drawFaucetLayer(ctx, this.time, lighting);
 
       // 7. Foreground characters (Grandma Turtle gripping right rim, Penguin surfing on left wave / room!)
       this.cast.drawForegroundCharacters(ctx, this.time);
