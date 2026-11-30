@@ -1037,8 +1037,10 @@
       // 8. Bathtub back rim & shimmering bathwater surface
       ctx.drawImage(this.tubBackCanvas, 0, 0);
       this._drawBathWaterShimmer(ctx, time, lighting);
+    }
 
-      // 9. Interactive Retro Sento Faucet on left-back rim
+    // Drawn in front of foam layers so the faucet always remains completely visible & clickable!
+    drawFaucetLayer(ctx, time, lighting) {
       this._drawFaucet(ctx, time, lighting);
     }
 
