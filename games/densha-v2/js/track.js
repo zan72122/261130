@@ -88,41 +88,41 @@ class BakedLoop {
   }
 }
 
-// Shared inner track control points (starting at junction J heading LEFT -> loops back to J)
-// Shared path runs from (-5.4, +3.0) across bridge -> right hairpin -> Station front -> J (-5.4, -1.6)
-function buildSharedInnerPoints(withBridgeLift) {
-  const bY = withBridgeLift ? BRIDGE_PEAK_Y : RAIL_Y;
-  const bMid = withBridgeLift ? (RAIL_Y + BRIDGE_PEAK_Y) * 0.55 : RAIL_Y;
+// Shared inner track control points from Merge M (2.8, 2.95) -> Bakery hairpin -> Station front -> Junction J (-3.6, -1.62)
+function buildSharedInnerPoints() {
   return [
-    new THREE.Vector3(-5.5, bMid, 3.0),
-    new THREE.Vector3(-3.0, bY, 3.05),   // Over the pond / Arched Stone Bridge!
-    new THREE.Vector3(-0.3, bMid, 3.0),
-    new THREE.Vector3(2.8, RAIL_Y, 2.95), // Village crossing / shop front
+    new THREE.Vector3(2.8, RAIL_Y, 2.95),  // Merge M (just before inner road crossing)
     new THREE.Vector3(5.6, RAIL_Y, 2.7),
-    new THREE.Vector3(7.6, RAIL_Y, 1.55), // Inner hairpin around Bakery
+    new THREE.Vector3(7.6, RAIL_Y, 1.55),  // Inner hairpin around Bakery
     new THREE.Vector3(7.85, RAIL_Y, -0.1),
     new THREE.Vector3(6.2, RAIL_Y, -1.45),
     new THREE.Vector3(3.0, RAIL_Y, -1.62),
     new THREE.Vector3(-0.6, RAIL_Y, -1.62), // Right in front of Station platform!
-    new THREE.Vector3(-3.6, RAIL_Y, -1.62),
   ];
 }
 
 function createLoopAPoints() {
-  // Starts at Junction J = (-5.5, -1.62) heading LEFT into short starter left curve
+  // Starter compact village oval completely on dry meadow (zero bridges / zero river crossing!)
+  // Starts at Junction J = (-3.6, -1.62) heading LEFT -> curves cleanly east of stream & north of pond -> Merge M
   return [
-    new THREE.Vector3(-5.5, RAIL_Y, -1.62), // Junction J (s = 0)
-    new THREE.Vector3(-7.7, RAIL_Y, -0.95),
-    new THREE.Vector3(-8.4, RAIL_Y, 0.72),
-    new THREE.Vector3(-7.5, RAIL_Y, 2.38),
-    ...buildSharedInnerPoints(false),
+    new THREE.Vector3(-3.6, RAIL_Y, -1.62), // Junction J (s = 0)
+    new THREE.Vector3(-5.05, RAIL_Y, -1.22),
+    new THREE.Vector3(-5.4, RAIL_Y, 0.2),
+    new THREE.Vector3(-4.2, RAIL_Y, 1.62),
+    new THREE.Vector3(-1.8, RAIL_Y, 1.82),
+    new THREE.Vector3(0.65, RAIL_Y, 2.35),
+    ...buildSharedInnerPoints(),
   ];
 }
 
 function createLoopBPoints() {
-  // Starts at Junction J = (-5.5, -1.62) heading LEFT into grand outer scenic loop!
+  // Expanded Grand Scenic Loop starting at exact same Junction J = (-3.6, -1.62) heading LEFT
+  // Crosses Upper Stream Bridge -> wraps behind cottages & pine edge -> Foreground Crossing -> Arched Stone Bridge over Pond -> Merge M!
+  const bY = BRIDGE_PEAK_Y;
+  const bMid = (RAIL_Y + BRIDGE_PEAK_Y) * 0.55;
   return [
-    new THREE.Vector3(-5.5, RAIL_Y, -1.62),  // Junction J (s = 0)
+    new THREE.Vector3(-3.6, RAIL_Y, -1.62),  // Junction J (s = 0)
+    new THREE.Vector3(-5.7, RAIL_Y, -1.62),
     new THREE.Vector3(-8.2, RAIL_Y + 0.14, -1.78), // Over upper-left stream bridge!
     new THREE.Vector3(-10.4, RAIL_Y, -3.15),
     new THREE.Vector3(-10.7, RAIL_Y, -5.55), // Far-left iconic steam-loco bend
@@ -140,8 +140,11 @@ function createLoopBPoints() {
     new THREE.Vector3(-6.0, RAIL_Y, 7.65),
     new THREE.Vector3(-9.3, RAIL_Y, 6.2),    // Bottom-left bend
     new THREE.Vector3(-9.9, RAIL_Y + 0.08, 4.15),
-    new THREE.Vector3(-8.0, RAIL_Y + 0.25, 3.12),
-    ...buildSharedInnerPoints(true),
+    new THREE.Vector3(-8.0, RAIL_Y + 0.22, 3.12),
+    new THREE.Vector3(-5.5, bMid, 3.0),      // Arched Stone Bridge west ramp
+    new THREE.Vector3(-3.0, bY, 3.05),       // Over the pond / Arched Stone Bridge peak!
+    new THREE.Vector3(-0.3, bMid, 3.0),      // Arched Stone Bridge east ramp
+    ...buildSharedInnerPoints(),
   ];
 }
 
@@ -160,13 +163,16 @@ function buildTrackVisuals(bakedLoop, textures, startDist = 0, endDist = null, s
   const tan = new THREE.Vector3();
   const right = new THREE.Vector3();
 
-  // Helper to build ribbon mesh from cross-section profile
+  const ribbons = [];
+
+  // Helper to build ribbon mesh from cross-section profile with step-indexed drawRange support
   function buildRibbon(profile, material, uvScaleV = 0.5, skipPredicate = null) {
     const pCount = profile.length;
     const positions = [];
     const normals = [];
     const uvs = [];
     const indices = [];
+    const indexEndByStep = new Int32Array(segs + 1);
 
     let ringIndex = 0;
     let prevValid = false;
@@ -177,6 +183,7 @@ function buildTrackVisuals(bakedLoop, textures, startDist = 0, endDist = null, s
 
       if (skipPredicate && skipPredicate(pos)) {
         prevValid = false;
+        indexEndByStep[i] = indices.length;
         continue;
       }
 
@@ -208,6 +215,7 @@ function buildTrackVisuals(bakedLoop, textures, startDist = 0, endDist = null, s
       }
       ringIndex++;
       prevValid = true;
+      indexEndByStep[i] = indices.length;
     }
 
     const geo = new THREE.BufferGeometry();
@@ -218,6 +226,7 @@ function buildTrackVisuals(bakedLoop, textures, startDist = 0, endDist = null, s
     const mesh = new THREE.Mesh(geo, material);
     mesh.receiveShadow = true;
     mesh.castShadow = false;
+    ribbons.push({ geo, indexEndByStep, segs });
     return mesh;
   }
 
@@ -235,7 +244,9 @@ function buildTrackVisuals(bakedLoop, textures, startDist = 0, endDist = null, s
     [0.64, -0.22, 0.7, 0.7, 1.0],
   ];
   const isOverWaterBridge = skipBridgeBallast
-    ? (p) => p.y > RAIL_Y + 0.16 && p.x > -5.3 && p.x < -0.5 && p.z > 2.2
+    ? (p) =>
+        (p.y > RAIL_Y + 0.16 && p.x > -5.5 && p.x < -0.4 && p.z > 2.2) ||
+        (p.x < -7.0 && p.x > -9.4 && p.z < -1.1 && p.z > -2.5)
     : null;
   group.add(buildRibbon(ballastProfile, ballastMat, 0.22, isOverWaterBridge));
 
@@ -284,7 +295,17 @@ function buildTrackVisuals(bakedLoop, textures, startDist = 0, endDist = null, s
   sleepers.instanceMatrix.needsUpdate = true;
   group.add(sleepers);
 
-  return group;
+  function setRevealProgress(t) {
+    const clamped = Math.max(0, Math.min(1, t));
+    for (let r = 0; r < ribbons.length; r++) {
+      const rb = ribbons[r];
+      const step = Math.min(rb.segs, Math.floor(clamped * rb.segs));
+      rb.geo.setDrawRange(0, rb.indexEndByStep[step]);
+    }
+    sleepers.count = Math.min(count, Math.floor(clamped * count));
+  }
+
+  return { group, setRevealProgress, s0, s1, span };
 }
 
 export class TrackSystem {
@@ -309,25 +330,42 @@ export class TrackSystem {
     this.crossingOuterDistB = this.loopB.findClosestDist(this.crossingOuterPos);
 
     this.bridgeCenterPos = new THREE.Vector3(-3.0, BRIDGE_PEAK_Y, 3.05);
+    this.mergePos = new THREE.Vector3(2.8, RAIL_Y, 2.95);
+    this.mergeDistB = this.loopB.findClosestDist(this.mergePos);
+    this.upperBridgeDistB = this.loopB.findClosestDist(new THREE.Vector3(-8.2, RAIL_Y + 0.14, -1.78));
+    this.stoneBridgeDistB = this.loopB.findClosestDist(this.bridgeCenterPos);
+
+    // Normalized extension progress milestones (along J -> M new outer loop)
+    this.extSpan = this.mergeDistB + 0.6;
+    this.upperBridgeTriggerT = Math.max(0.05, (this.upperBridgeDistB - 1.2) / this.extSpan);
+    this.outerCrossingTriggerT = Math.max(0.4, (this.crossingOuterDistB - 1.2) / this.extSpan);
+    this.stoneBridgeTriggerT = Math.max(0.75, (this.stoneBridgeDistB - 2.6) / this.extSpan);
 
     // Build visual groups:
-    // - Loop A full mesh (shown initially)
-    // - Loop B full mesh (revealed cleanly when expanded at 24 cars!)
-    this.meshA = buildTrackVisuals(this.loopA, textures, 0, null, false);
-    this.meshB = buildTrackVisuals(this.loopB, textures, 0, null, true);
+    // - Loop A (starter inner village oval) stays permanently visible so layout grows into a double-loop!
+    // - Loop B outer extension (J -> Upper Bridge -> Outer Scenic Loop -> Foreground Crossing -> Arched Stone Bridge -> M)
+    //   progressively lays itself down over ~3.6 seconds at 24 cars!
+    this.visualA = buildTrackVisuals(this.loopA, textures, 0, null, false);
+    this.visualExt = buildTrackVisuals(this.loopB, textures, 0, this.extSpan, true);
+    this.meshA = this.visualA.group;
+    this.meshExt = this.visualExt.group;
 
     this.root.add(this.meshA);
-    this.meshB.visible = false;
-    this.meshB.scale.set(1, 0.01, 1);
-    this.root.add(this.meshB);
+    this.meshExt.visible = false;
+    this.visualExt.setRevealProgress(0);
+    this.root.add(this.meshExt);
 
-    // Lap-queue state for 100% seamless turnout transition from Loop A to Loop B
+    // Expansion state
     this.expanded = false;
-    this.expandVisualT = 0; // 0 -> 1 smooth pop-in of Loop B track
-    this.oldTrackCleared = false;
-    this.oldTrackFade = 1;
+    this.expandVisualT = 0; // 0 -> 1 progressive rail laying over ~3.6 seconds
+    this.expandDuration = 3.6;
+    this.upperBridgeFired = false;
+    this.outerCrossingFired = false;
+    this.stoneBridgeFired = false;
+    this._tipPos = new THREE.Vector3();
+    this._tipTan = new THREE.Vector3();
 
-    // Lap history: each entry = { type: 'A'|'B', start: number, end: number }
+    // Lap history for seamless turnout switching from Loop A onto Loop B at Junction J (s = 0)
     this.laps = [
       { type: 'A', start: -this.loopA.totalLength, end: 0 },
       { type: 'A', start: 0, end: this.loopA.totalLength },
@@ -339,22 +377,38 @@ export class TrackSystem {
     return this.expanded ? this.loopB.totalLength : this.loopA.totalLength;
   }
 
-  triggerExpansion(headWorldPos) {
-    if (this.expanded) return null;
+  // Smooth effective length for car spacing as train pulls out from Loop A onto Loop B
+  getEffectiveLength(headDist) {
+    if (!this.expanded || this.firstLoopBStart === Infinity || headDist <= this.firstLoopBStart) {
+      return this.loopA.totalLength;
+    }
+    const intoB = Math.min(1, (headDist - this.firstLoopBStart) / this.loopA.totalLength);
+    return this.loopA.totalLength + (this.loopB.totalLength - this.loopA.totalLength) * intoB;
+  }
+
+  triggerExpansion(headDist = 0) {
+    if (this.expanded) return false;
     this.expanded = true;
-    this.meshB.visible = true;
-    // Remap lap queue cleanly onto Loop B starting at the matching world position so even rapid tapping
-    // immediately spreads all 24..50+ cars across the full grand multi-loop with zero overlap!
-    const matchedDistB = headWorldPos ? this.loopB.findClosestDist(headWorldPos) : 0;
-    const lenB = this.loopB.totalLength;
-    this.laps = [
-      { type: 'B', start: matchedDistB - lenB * 2, end: matchedDistB - lenB },
-      { type: 'B', start: matchedDistB - lenB, end: matchedDistB },
-      { type: 'B', start: matchedDistB, end: matchedDistB + lenB },
-      { type: 'B', start: matchedDistB + lenB, end: matchedDistB + lenB * 2 },
-    ];
-    this.oldTrackCleared = true;
-    return matchedDistB;
+    this.meshExt.visible = true;
+    this.expandVisualT = 0.035; // Immediately sprout rails from Junction J ahead of train
+    this.visualExt.setRevealProgress(this.expandVisualT);
+
+    // Trim any unentered future 'A' laps so the very next pass through Junction J switches onto Loop B!
+    while (this.laps.length > 1 && this.laps[this.laps.length - 1].start > headDist) {
+      this.laps.pop();
+    }
+    const currentEnd = this.laps[this.laps.length - 1].end;
+    this.firstLoopBStart = currentEnd;
+    this.laps.push({ type: 'B', start: currentEnd, end: currentEnd + this.loopB.totalLength });
+    return true;
+  }
+
+  getExpansionTip(outPos) {
+    if (!this.expanded || this.expandVisualT >= 1) return false;
+    const dist = this.expandVisualT * this.extSpan;
+    this.loopB.sample(dist, this._tipPos, this._tipTan);
+    outPos.copy(this._tipPos);
+    return true;
   }
 
   // Advance lap queue so headDist is always inside a valid lap
@@ -375,14 +429,10 @@ export class TrackSystem {
     while (this.laps.length > 3 && this.laps[1].end < tailDist - 10) {
       this.laps.shift();
     }
-    if (this.expanded && tailDist >= this.firstLoopBStart + 1.0 && !this.oldTrackCleared) {
-      this.oldTrackCleared = true;
-    }
   }
 
   // Sample exact 3D position & tangent at continuous cumulative distance `dist`
   sampleAtDistance(dist, outPos, outTan) {
-    // Find lap containing `dist`
     for (let i = this.laps.length - 1; i >= 0; i--) {
       const lap = this.laps[i];
       if (dist >= lap.start && dist <= lap.end) {
@@ -392,7 +442,6 @@ export class TrackSystem {
         return lap.type;
       }
     }
-    // Fallback before earliest lap
     const first = this.laps[0];
     const loop = first.type === 'A' ? this.loopA : this.loopB;
     loop.sample(dist - first.start, outPos, outTan);
@@ -412,21 +461,35 @@ export class TrackSystem {
   }
 
   update(dt) {
-    if (this.expanded && this.expandVisualT < 1) {
-      this.expandVisualT = Math.min(1, this.expandVisualT + dt * 1.15);
-      // Smooth elastic settle for newly built outer track
-      const t = this.expandVisualT;
-      const ease = 1 - Math.pow(1 - t, 3);
-      this.meshB.scale.set(1, 0.02 + 0.98 * ease, 1);
-    }
+    const events = {
+      upperBridgeJustBuilt: false,
+      outerCrossingJustBuilt: false,
+      stoneBridgeJustBuilt: false,
+      justFinished: false,
+    };
 
-    if (this.oldTrackCleared && this.meshA.visible) {
-      this.oldTrackFade = Math.max(0, this.oldTrackFade - dt * 1.2);
-      this.meshA.position.y = -(1 - this.oldTrackFade) * 0.45;
-      if (this.oldTrackFade <= 0) {
-        this.meshA.visible = false;
+    if (this.expanded && this.expandVisualT < 1) {
+      this.expandVisualT = Math.min(1, this.expandVisualT + dt / this.expandDuration);
+      this.visualExt.setRevealProgress(this.expandVisualT);
+
+      if (!this.upperBridgeFired && this.expandVisualT >= this.upperBridgeTriggerT) {
+        this.upperBridgeFired = true;
+        events.upperBridgeJustBuilt = true;
+      }
+      if (!this.outerCrossingFired && this.expandVisualT >= this.outerCrossingTriggerT) {
+        this.outerCrossingFired = true;
+        events.outerCrossingJustBuilt = true;
+      }
+      if (!this.stoneBridgeFired && this.expandVisualT >= this.stoneBridgeTriggerT) {
+        this.stoneBridgeFired = true;
+        events.stoneBridgeJustBuilt = true;
+      }
+      if (this.expandVisualT >= 1) {
+        events.justFinished = true;
       }
     }
+
+    return events;
   }
 }
 
