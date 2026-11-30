@@ -20,8 +20,12 @@ export class DioramaWorld {
     this.lanternStrings = [];
     this.popObjects = []; // { obj, targetScale, progress, active, delay, onReady }
     this.stationHitTarget = null;
+    this.stationHitObjects = [];
     this.clockHands = null;
+    this.towerClockHands = [];
     this.schoolBell = null;
+    this.festivalFlags = [];
+    this.stationPulseT = 0;
     this.waterTime = 0;
 
     this._buildWorkbenchAndProps();
@@ -417,15 +421,20 @@ export class DioramaWorld {
     platform.receiveShadow = true;
     this.root.add(platform);
 
-    // Invisible forgiving hit-box over the station for 5-year-old long-press detection
-    const hitGeo = new THREE.BoxGeometry(6.8, 2.6, 3.6);
-    const hitMat = new THREE.MeshBasicMaterial({ visible: false });
+    // Invisible forgiving hit-box over the station for reliable long-press detection
+    const hitGeo = new THREE.BoxGeometry(7.6, 3.2, 4.4);
+    const hitMat = new THREE.MeshBasicMaterial({
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      colorWrite: false,
+    });
     this.stationHitTarget = new THREE.Mesh(hitGeo, hitMat);
-    this.stationHitTarget.position.set(-1.35, 1.1, -3.3);
+    this.stationHitTarget.position.set(-1.35, 1.35, -3.2);
     this.root.add(this.stationHitTarget);
 
     // Glowing golden ripple ring under the station during long-press charge!
-    const ringGeo = new THREE.RingGeometry(1.4, 1.85, 36);
+    const ringGeo = new THREE.RingGeometry(1.4, 2.0, 40);
     ringGeo.rotateX(-Math.PI / 2);
     this.chargeRingMat = new THREE.MeshBasicMaterial({
       color: 0xffe26a,
@@ -438,6 +447,21 @@ export class DioramaWorld {
     this.chargeRing = new THREE.Mesh(ringGeo, this.chargeRingMat);
     this.chargeRing.position.set(-1.35, 0.28, -3.1);
     this.root.add(this.chargeRing);
+
+    // Celebratory launch shockwave ring radiating from the station on release!
+    const pulseGeo = new THREE.RingGeometry(1.88, 2.02, 48);
+    pulseGeo.rotateX(-Math.PI / 2);
+    this.pulseRingMat = new THREE.MeshBasicMaterial({
+      color: 0xffd24d,
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.pulseRing = new THREE.Mesh(pulseGeo, this.pulseRingMat);
+    this.pulseRing.position.set(-1.35, 0.32, -3.1);
+    this.root.add(this.pulseRing);
 
     // Stage 0 Starter Station (cute small wooden country shelter, visible 0..7 cars)
     const smallStation = new THREE.Group();
@@ -561,6 +585,7 @@ export class DioramaWorld {
     this.root.add(grand);
     this.grandStationPop = this._registerPopObject(grand, false);
     this.stationChimneyPos = new THREE.Vector3(-1.35 + 1.25, 2.48, -3.75 - 0.2);
+    this.stationHitObjects = [this.stationHitTarget, platform, smallStation, grand];
   }
 
   _makeCottage(wallColor, roofColor, w, h, d, hasChimney = true) {
@@ -615,7 +640,8 @@ export class DioramaWorld {
       cottageStarter: null,
       stage16: [], // Bakery + cottages
       stage20: [], // More cozy homes
-      stage28: [], // Schoolhouse + extra cottage
+      stage28: [], // Outer-loop cottages (Lavender cottage + Pondside timber cottage)
+      stage36: [], // Grand Landmark Clock Tower + Village Schoolhouse!
     };
 
     // Starter red-roofed white cottage (visible right from Car 1 so the diorama already feels cozy!)
@@ -701,12 +727,29 @@ export class DioramaWorld {
     this.townMilestones.stage20.push(this._registerPopObject(coralHouse, false));
 
     const mintShop = this._makeCottage(0xbfe3cf, 0xd45b42, 1.65, 1.1, 1.35, false);
-    mintShop.position.set(-1.3, 0.05, 0.65);
+    mintShop.position.set(-1.3, 0.05, 0.12);
     mintShop.rotation.y = 0.15;
     this.root.add(mintShop);
     this.townMilestones.stage20.push(this._registerPopObject(mintShop, false));
 
-    // --- 28 CARS: Charming Village Schoolhouse with swinging golden bell tower! ---
+    // --- 28 CARS: New outer-neighborhood cottages as the expanded town grows! ---
+    const lavenderCottage = this._makeCottage(0xe6daf4, 0x5c4b8a, 1.65, 1.12, 1.38, true);
+    lavenderCottage.position.set(7.25, 0.05, -4.35);
+    lavenderCottage.rotation.y = -0.45;
+    this.root.add(lavenderCottage);
+    this.townMilestones.stage28.push(this._registerPopObject(lavenderCottage, false));
+    this.lavenderChimney = { pos: new THREE.Vector3(7.5, 2.2, -4.55), active: false };
+    this.chimneySpots.push(this.lavenderChimney);
+
+    const pondCottage = this._makeCottage(0xf7dfb4, 0x3b7a6c, 1.5, 1.05, 1.28, true);
+    pondCottage.position.set(1.1, 0.05, 5.45);
+    pondCottage.rotation.y = 0.25;
+    this.root.add(pondCottage);
+    this.townMilestones.stage28.push(this._registerPopObject(pondCottage, false));
+    this.pondChimney = { pos: new THREE.Vector3(1.4, 2.05, 5.3), active: false };
+    this.chimneySpots.push(this.pondChimney);
+
+    // --- 36 CARS: Village Schoolhouse + Tall Grand Landmark Clock Tower! ---
     const school = new THREE.Group();
     school.position.set(1.2, 0.05, -5.5);
     school.rotation.y = -0.05;
@@ -767,7 +810,140 @@ export class DioramaWorld {
       school.add(w);
     }
     this.root.add(school);
-    this.townMilestones.stage28.push(this._registerPopObject(school, false));
+    this.townMilestones.stage36.push(this._registerPopObject(school, false));
+
+    // Grand Landmark Clock Tower (大きな時計台) standing proudly in the town park!
+    const clockTower = new THREE.Group();
+    clockTower.position.set(5.85, 0.05, 4.95);
+    clockTower.rotation.y = -0.18;
+
+    const stoneBaseMat = new THREE.MeshStandardMaterial({
+      map: this.textures.stone,
+      color: 0xd4cab8,
+      roughness: 0.82,
+    });
+    const brickMat = new THREE.MeshStandardMaterial({ color: 0xc86446, roughness: 0.74 });
+    const creamTrimMat = new THREE.MeshStandardMaterial({ color: 0xf7eedc, roughness: 0.65 });
+    const copperRoofMat = new THREE.MeshStandardMaterial({
+      map: this.textures.roof,
+      color: 0x3a8474,
+      roughness: 0.52,
+      metalness: 0.18,
+    });
+    const goldMat = new THREE.MeshStandardMaterial({ color: 0xf4c842, roughness: 0.28, metalness: 0.82 });
+
+    // Cobblestone plaza base
+    const ctPlaza = new THREE.Mesh(new THREE.CylinderGeometry(1.38, 1.48, 0.14, 12), stoneBaseMat);
+    ctPlaza.position.y = 0.07;
+    ctPlaza.receiveShadow = true;
+    clockTower.add(ctPlaza);
+
+    // Lower stone plinth
+    const ctPlinth = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.95, 1.36), stoneBaseMat);
+    ctPlinth.position.y = 0.58;
+    ctPlinth.castShadow = true;
+    ctPlinth.receiveShadow = true;
+    clockTower.add(ctPlinth);
+
+    // Warm brick mid-shaft
+    const ctShaft = new THREE.Mesh(new THREE.BoxGeometry(1.16, 1.55, 1.16), brickMat);
+    ctShaft.position.y = 1.82;
+    ctShaft.castShadow = true;
+    ctShaft.receiveShadow = true;
+    clockTower.add(ctShaft);
+
+    // Glowing arched doorway & tall windows on shaft
+    const ctDoor = this._makeGlowingWindow(0.42, 0.64, 0.08);
+    ctDoor.position.set(0, 0.48, 0.68);
+    clockTower.add(ctDoor);
+    for (let side = 0; side < 4; side++) {
+      const ang = (side * Math.PI) / 2;
+      const win = this._makeGlowingWindow(0.32, 0.72, 0.08);
+      win.position.set(Math.sin(ang) * 0.58, 1.78, Math.cos(ang) * 0.58);
+      win.rotation.y = ang;
+      clockTower.add(win);
+    }
+
+    // Balcony cornice ledge
+    const ctCornice = new THREE.Mesh(new THREE.BoxGeometry(1.44, 0.18, 1.44), creamTrimMat);
+    ctCornice.position.y = 2.64;
+    ctCornice.castShadow = true;
+    clockTower.add(ctCornice);
+
+    // Upper clock chamber (cream masonry)
+    const ctChamber = new THREE.Mesh(new THREE.BoxGeometry(1.24, 1.05, 1.24), creamTrimMat);
+    ctChamber.position.y = 3.22;
+    ctChamber.castShadow = true;
+    clockTower.add(ctChamber);
+
+    // 4 illuminated round clock faces (all 4 sides!) with turning hands (zero numbers/text!)
+    const dialFaceMat = new THREE.MeshStandardMaterial({
+      color: 0xfff8e2,
+      emissive: new THREE.Color(0xffd778),
+      emissiveIntensity: 0.45,
+      roughness: 0.3,
+    });
+    this.windowMats.push(dialFaceMat);
+    const handMat = new THREE.MeshBasicMaterial({ color: 0x24201c });
+    for (let side = 0; side < 4; side++) {
+      const ang = (side * Math.PI) / 2;
+      const faceHolder = new THREE.Group();
+      faceHolder.position.set(Math.sin(ang) * 0.635, 3.24, Math.cos(ang) * 0.635);
+      faceHolder.rotation.y = ang;
+
+      const dial = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.05, 20), dialFaceMat);
+      dial.rotation.x = Math.PI / 2;
+      faceHolder.add(dial);
+
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.045, 8, 22), goldMat);
+      rim.position.z = 0.02;
+      faceHolder.add(rim);
+
+      const hands = new THREE.Group();
+      hands.position.z = 0.055;
+      const hourHand = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.22, 0.02), handMat);
+      hourHand.position.y = 0.09;
+      const minHand = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.31, 0.02), handMat);
+      minHand.position.x = 0.12;
+      minHand.rotation.z = -Math.PI / 2;
+      hands.add(hourHand, minHand);
+      faceHolder.add(hands);
+      this.towerClockHands.push(hands);
+
+      clockTower.add(faceHolder);
+    }
+
+    // Steep green-copper spire roof + golden finial orb
+    const ctSpire = new THREE.Mesh(new THREE.ConeGeometry(1.02, 1.32, 4), copperRoofMat);
+    ctSpire.rotation.y = Math.PI / 4;
+    ctSpire.position.y = 4.38;
+    ctSpire.castShadow = true;
+    clockTower.add(ctSpire);
+
+    const finialRod = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 0.52, 8), goldMat);
+    finialRod.position.y = 5.18;
+    clockTower.add(finialRod);
+    const finialOrb = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), goldMat);
+    finialOrb.position.y = 5.42;
+    clockTower.add(finialOrb);
+
+    // Warm halo glowing around the clock tower at dusk/night
+    const ctHaloMat = new THREE.SpriteMaterial({
+      map: this.textures.glow,
+      color: 0xffd982,
+      transparent: true,
+      opacity: 0.0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const ctHalo = new THREE.Sprite(ctHaloMat);
+    ctHalo.position.set(0, 3.25, 0);
+    ctHalo.scale.set(2.8, 2.8, 1);
+    clockTower.add(ctHalo);
+    this.lampHalos.push(ctHaloMat);
+
+    this.root.add(clockTower);
+    this.townMilestones.stage36.push(this._registerPopObject(clockTower, false));
   }
 
   _buildTreesAndFlowers() {
@@ -854,14 +1030,14 @@ export class DioramaWorld {
       [-11.5, 1.2, 1.1], [-11.3, 8.2, 1.05], [-7.8, 9.2, 1.0],
       [-2.2, 9.2, 0.95], [8.8, 8.9, 1.1], [11.6, 7.6, 1.15],
       [-4.2, -2.9, 0.82], [0.8, -3.5, 0.85], [4.5, -3.0, 0.92],
-      [5.0, 0.6, 0.82], [-6.2, 4.9, 0.88], [0.9, 5.4, 0.86],
+      [5.0, 0.6, 0.82], [-6.2, 4.9, 0.88], [8.8, 3.4, 0.92],
       [-0.8, 4.9, 0.72], [7.8, 4.7, 0.95], [-6.9, -6.2, 0.84],
     ];
     deciduousSpots.forEach(([x, z, s], idx) => makeDeciduousTree(x, z, s, idx + 1));
 
     const pineSpots = [
       [5.5, -9.1, 1.25], [11.8, -4.5, 1.25], [12.1, -0.8, 1.15], [12.0, 3.4, 1.3],
-      [8.2, 5.6, 1.05], [0.6, 6.2, 0.95], [-11.6, -2.5, 1.2], [-11.8, 5.0, 1.15],
+      [8.2, 5.6, 1.05], [9.1, -0.4, 1.05], [-11.6, -2.5, 1.2], [-11.8, 5.0, 1.15],
       [-4.6, 9.1, 1.0], [10.4, -8.5, 1.05],
     ];
     pineSpots.forEach(([x, z, s], idx) => makePineTree(x, z, s, idx + 40));
@@ -938,7 +1114,7 @@ export class DioramaWorld {
       [0.6, 0.9], [3.7, 0.9],
       [-5.1, -3.8], [2.4, -4.1],
       [2.4, 7.1], [4.7, 7.1],
-      [-5.6, 2.5], [-0.4, 2.5],
+      [-6.2, 2.0], [0.35, 1.35],
     ];
 
     this.streetLampPops = [];
@@ -988,25 +1164,39 @@ export class DioramaWorld {
   }
 
   _buildFestivalLanterns() {
-    // 50-car CLIMAX: Festive glowing paper lantern strings (提灯) crisscrossing the whole town!
+    // 50-car CLIMAX: Festive glowing paper lantern strings (提灯) + colorful bunting flags (万国旗) + festival pole banners (旗)!
     const spans = [
-      [new THREE.Vector3(-4.2, 1.4, -2.4), new THREE.Vector3(1.6, 1.4, -2.4), 9],
-      [new THREE.Vector3(-5.2, 1.5, -4.1), new THREE.Vector3(-1.4, 1.7, -3.5), 7],
-      [new THREE.Vector3(-1.2, 1.7, -3.5), new THREE.Vector3(3.2, 1.5, -4.3), 7],
-      [new THREE.Vector3(0.4, 1.35, 0.8), new THREE.Vector3(4.1, 1.35, 0.8), 7],
-      [new THREE.Vector3(-5.4, 1.45, 2.6), new THREE.Vector3(-0.6, 1.45, 2.6), 8],
-      [new THREE.Vector3(2.2, 1.4, 7.2), new THREE.Vector3(5.0, 1.4, 7.2), 6],
-      [new THREE.Vector3(-1.3, 1.6, -2.4), new THREE.Vector3(2.2, 1.45, 0.6), 7],
+      [new THREE.Vector3(-4.2, 1.55, -2.4), new THREE.Vector3(1.6, 1.55, -2.4), 9],
+      [new THREE.Vector3(-5.2, 1.65, -4.1), new THREE.Vector3(-1.4, 1.85, -3.5), 7],
+      [new THREE.Vector3(-1.2, 1.85, -3.5), new THREE.Vector3(3.2, 1.65, -4.3), 7],
+      [new THREE.Vector3(0.4, 1.45, 0.8), new THREE.Vector3(4.1, 1.45, 0.8), 7],
+      [new THREE.Vector3(-5.4, 1.7, 2.8), new THREE.Vector3(-0.6, 1.7, 2.8), 8],
+      [new THREE.Vector3(2.2, 1.5, 7.2), new THREE.Vector3(5.0, 1.5, 7.2), 6],
+      [new THREE.Vector3(-1.3, 1.75, -2.4), new THREE.Vector3(2.2, 1.55, 0.6), 7],
+      [new THREE.Vector3(2.6, 1.65, 1.0), new THREE.Vector3(5.85, 2.8, 4.95), 8],
+      [new THREE.Vector3(1.2, 2.1, -5.2), new THREE.Vector3(6.8, 1.65, -4.2), 8],
+      [new THREE.Vector3(1.1, 1.65, 5.4), new THREE.Vector3(5.6, 2.7, 4.95), 7],
     ];
 
     const lanternColors = [0xff4b4b, 0xffbe3b, 0xff758f, 0xfff0b8, 0xff7a33];
+    const flagColors = [0xff3b5c, 0xffd93d, 0x38bdf8, 0x4ade80, 0xf472b6, 0xfff8eb];
     const cordMat = new THREE.MeshBasicMaterial({ color: 0x261d18 });
     const capMat = new THREE.MeshStandardMaterial({ color: 0x221b18, roughness: 0.7 });
-    const lanternGeo = new THREE.SphereGeometry(0.145, 10, 8);
-    lanternGeo.scale(0.86, 1.18, 0.86);
+    const poleMat = new THREE.MeshStandardMaterial({ color: 0x8a5e34, roughness: 0.75 });
+    const lanternGeo = new THREE.SphereGeometry(0.165, 10, 8);
+    lanternGeo.scale(0.88, 1.2, 0.88);
+
+    // Triangular pennant bunting geometry
+    const pennantShape = new THREE.Shape();
+    pennantShape.moveTo(-0.14, 0);
+    pennantShape.lineTo(0.14, 0);
+    pennantShape.lineTo(0, -0.28);
+    pennantShape.closePath();
+    const pennantGeo = new THREE.ShapeGeometry(pennantShape);
 
     const festivalGroup = new THREE.Group();
     this.festivalLanterns = [];
+    this.festivalFlags = [];
 
     for (let s = 0; s < spans.length; s++) {
       const [p0, p1, count] = spans[s];
@@ -1018,8 +1208,11 @@ export class DioramaWorld {
         curvePts.push(p);
       }
       const cordCurve = new THREE.CatmullRomCurve3(curvePts);
-      const cord = new THREE.Mesh(new THREE.TubeGeometry(cordCurve, 14, 0.015, 5, false), cordMat);
+      const cord = new THREE.Mesh(new THREE.TubeGeometry(cordCurve, 14, 0.016, 5, false), cordMat);
       festivalGroup.add(cord);
+
+      const spanDir = new THREE.Vector3().subVectors(p1, p0);
+      const spanYaw = Math.atan2(spanDir.x, spanDir.z) + Math.PI / 2;
 
       for (let i = 1; i <= count; i++) {
         const t = i / (count + 1);
@@ -1031,14 +1224,14 @@ export class DioramaWorld {
         const bodyMat = new THREE.MeshStandardMaterial({
           color: col,
           emissive: new THREE.Color(col),
-          emissiveIntensity: 1.9,
-          roughness: 0.35,
+          emissiveIntensity: 2.1,
+          roughness: 0.32,
         });
         const body = new THREE.Mesh(lanternGeo, bodyMat);
-        body.position.y = -0.18;
+        body.position.y = -0.2;
         lg.add(body);
 
-        const topCap = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.04, 8), capMat);
+        const topCap = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.075, 0.045, 8), capMat);
         topCap.position.y = -0.04;
         lg.add(topCap);
 
@@ -1047,22 +1240,109 @@ export class DioramaWorld {
             map: this.textures.glow,
             color: col,
             transparent: true,
-            opacity: 0.65,
+            opacity: 0.72,
             blending: THREE.AdditiveBlending,
             depthWrite: false,
           })
         );
-        halo.position.y = -0.18;
-        halo.scale.set(0.95, 0.95, 1);
+        halo.position.y = -0.2;
+        halo.scale.set(1.12, 1.12, 1);
         lg.add(halo);
 
         festivalGroup.add(lg);
         this.festivalLanterns.push({ group: lg, phase: s * 1.4 + i * 0.7 });
+
+        // Add alternating colorful triangular festival bunting flags between lanterns!
+        if (i < count) {
+          const midT = (i + 0.5) / (count + 1);
+          const midPos = cordCurve.getPoint(midT);
+          const fCol = flagColors[(s * 5 + i) % flagColors.length];
+          const fMat = new THREE.MeshStandardMaterial({
+            color: fCol,
+            emissive: new THREE.Color(fCol),
+            emissiveIntensity: 0.55,
+            roughness: 0.45,
+            side: THREE.DoubleSide,
+          });
+          const flag = new THREE.Mesh(pennantGeo, fMat);
+          flag.position.copy(midPos);
+          flag.rotation.y = spanYaw;
+          festivalGroup.add(flag);
+          this.festivalFlags.push({ obj: flag, phase: s * 2.1 + i * 0.9, axis: 'x' });
+        }
       }
+    }
+
+    // Standing festive pole banners (祭りの旗 / のぼり) planted around key town landmarks!
+    const bannerSpots = [
+      [-4.2, -2.5, 0xff3b5c],
+      [1.7, -2.5, 0xffbe3b],
+      [-2.5, -4.6, 0x38bdf8],
+      [0.6, -4.6, 0xff4b6e],
+      [3.9, 0.9, 0x4ade80],
+      [0.7, 1.0, 0xff8a2b],
+      [4.7, 4.7, 0xff3b5c],
+      [7.0, 4.9, 0xffd93d],
+      [2.2, 6.7, 0x38bdf8],
+      [4.9, 6.7, 0xf472b6],
+      [-5.8, 2.2, 0xffbe3b],
+      [-0.3, 2.1, 0xff3b5c],
+    ];
+    for (let i = 0; i < bannerSpots.length; i++) {
+      const [bx, bz, col] = bannerSpots[i];
+      const bg = new THREE.Group();
+      bg.position.set(bx, 0.08, bz);
+
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.032, 1.55, 6), poleMat);
+      pole.position.y = 0.77;
+      pole.castShadow = true;
+      bg.add(pole);
+
+      const crossbar = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.36, 6), poleMat);
+      crossbar.rotation.z = Math.PI / 2;
+      crossbar.position.set(0.16, 1.46, 0);
+      bg.add(crossbar);
+
+      const clothPivot = new THREE.Group();
+      clothPivot.position.set(0.17, 1.44, 0);
+      const clothMat = new THREE.MeshStandardMaterial({
+        color: col,
+        emissive: new THREE.Color(col),
+        emissiveIntensity: 0.55,
+        roughness: 0.45,
+        side: THREE.DoubleSide,
+      });
+      const cloth = new THREE.Mesh(new THREE.PlaneGeometry(0.32, 0.76), clothMat);
+      cloth.position.y = -0.38;
+      clothPivot.add(cloth);
+
+      // Decorative white/gold stripe across each banner (pure geometry, zero text!)
+      const stripe = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.33, 0.14),
+        new THREE.MeshBasicMaterial({ color: 0xfff8e6, side: THREE.DoubleSide })
+      );
+      stripe.position.set(0, -0.36, 0.005);
+      clothPivot.add(stripe);
+
+      bg.add(clothPivot);
+      festivalGroup.add(bg);
+      this.festivalFlags.push({ obj: clothPivot, phase: i * 1.15, axis: 'y' });
     }
 
     this.root.add(festivalGroup);
     this.festivalPop = this._registerPopObject(festivalGroup, false);
+  }
+
+  activateUpperBridge() {
+    this._activatePop(this.upperBridgePop);
+  }
+
+  activateStoneBridge() {
+    this._activatePop(this.stoneBridgePop);
+  }
+
+  triggerStationPulse() {
+    this.stationPulseT = 0.001;
   }
 
   // Trigger visual town milestones based on car count
@@ -1080,14 +1360,13 @@ export class DioramaWorld {
     if (carCount >= 20) {
       this.townMilestones.stage20.forEach((p) => this._activatePop(p));
     }
-    if (carCount >= 24) {
-      this._activatePop(this.stoneBridgePop);
-      this._activatePop(this.upperBridgePop);
-    }
     if (carCount >= 28) {
       this.townMilestones.stage28.forEach((p) => this._activatePop(p));
+      this.lavenderChimney.active = true;
+      this.pondChimney.active = true;
     }
     if (carCount >= 36) {
+      this.townMilestones.stage36.forEach((p) => this._activatePop(p));
       this.streetLampPops.forEach((p) => this._activatePop(p));
     }
     if (carCount >= 50) {
@@ -1116,17 +1395,35 @@ export class DioramaWorld {
     this.waterMat.emissiveIntensity = 0.14 + nightFactor * 0.35;
   }
 
-  setStationChargeRing(charge01, time) {
+  setStationChargeRing(charge01, time, isReady = false) {
     if (charge01 <= 0.01) {
       this.chargeRingMat.opacity = 0;
       return;
     }
-    this.chargeRingMat.opacity = 0.25 + charge01 * 0.65;
-    const s = 0.75 + charge01 * 0.65 + Math.sin(time * 16) * 0.05;
+    this.chargeRingMat.color.setHex(isReady ? 0xff9b36 : 0xffe26a);
+    this.chargeRingMat.opacity = isReady
+      ? 0.78 + Math.sin(time * 22) * 0.18
+      : 0.25 + charge01 * 0.6;
+    const s = isReady
+      ? 1.48 + Math.sin(time * 20) * 0.12
+      : 0.72 + charge01 * 0.72 + Math.sin(time * 14) * 0.04;
     this.chargeRing.scale.set(s, s, 1);
   }
 
   update(dt, time) {
+    // 0. Celebratory launch pulse ring from station
+    if (this.stationPulseT > 0) {
+      this.stationPulseT += dt * 1.1;
+      if (this.stationPulseT >= 1) {
+        this.stationPulseT = 0;
+        this.pulseRingMat.opacity = 0;
+      } else {
+        const sc = 1.0 + this.stationPulseT * 4.2;
+        this.pulseRing.scale.set(sc, sc, 1);
+        this.pulseRingMat.opacity = (1 - this.stationPulseT) * 0.45;
+      }
+    }
+
     // 1. Elastic pop-in construction animations
     for (let i = 0; i < this.popObjects.length; i++) {
       const p = this.popObjects[i];
@@ -1146,7 +1443,7 @@ export class DioramaWorld {
       }
     }
 
-    // 2. Gentle breeze swaying on trees & festival lanterns
+    // 2. Gentle breeze swaying on trees, festival lanterns, and bunting flags
     for (let i = 0; i < this.swayingTrees.length; i++) {
       const tr = this.swayingTrees[i];
       tr.obj.rotation.z = Math.sin(time * 1.4 + tr.phase) * tr.amp;
@@ -1156,6 +1453,14 @@ export class DioramaWorld {
       for (let i = 0; i < this.festivalLanterns.length; i++) {
         const fl = this.festivalLanterns[i];
         fl.group.rotation.z = Math.sin(time * 2.1 + fl.phase) * 0.14;
+      }
+      for (let i = 0; i < this.festivalFlags.length; i++) {
+        const fg = this.festivalFlags[i];
+        if (fg.axis === 'x') {
+          fg.obj.rotation.x = Math.sin(time * 3.2 + fg.phase) * 0.28;
+        } else {
+          fg.obj.rotation.y = Math.sin(time * 2.8 + fg.phase) * 0.35;
+        }
       }
     }
 
@@ -1185,9 +1490,12 @@ export class DioramaWorld {
     this.paperBoat.rotation.y = Math.atan2(dx, dz);
     this.paperBoat.rotation.z = Math.sin(time * 2.4) * 0.09;
 
-    // 4. Station clock hands gently turning & school bell softly chiming
+    // 4. Station & Tower clock hands gently turning & school bell softly chiming
     if (this.clockHands) {
       this.clockHands.group.rotation.z = -time * 0.15;
+    }
+    for (let i = 0; i < this.towerClockHands.length; i++) {
+      this.towerClockHands[i].rotation.z = -time * 0.18;
     }
     if (this.schoolBell) {
       this.schoolBell.rotation.z = Math.sin(time * 3.0) * 0.18;
