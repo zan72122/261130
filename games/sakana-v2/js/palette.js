@@ -4,64 +4,64 @@
   const NS = (global.SakanaV2 = global.SakanaV2 || {});
   const { clamp, lerp, lerpRgb, rgbStr } = NS.M;
 
-  // Strictly Indigo + Gold Art Bible palette across 3 depth layers:
-  // 0.0 = Sunlit deep-indigo surface (matches concept-sakana-v2.webp)
-  // 0.5 = Twilight layer (deep indigo infused with velvety twilight violet)
-  // 1.0 = Midnight layer (abyssal midnight indigo with luminous golden bioluminescence)
+  // Strictly Indigo + Gold Art Bible palette across 3 unmistakably distinct depth stages:
+  // 0.0 = Surface (~19 fish): Luminous sunlit cerulean-indigo + thick, bright golden sunbeams
+  // 0.5 = Twilight (20-44 fish): Velvety twilight purple-indigo, a clear step darker + thinner, dimmer rays
+  // 1.0 = Midnight (45+ fish): Deep abyssal midnight indigo, rays nearly gone, bioluminescence dominates!
   const LAYERS = {
     surface: {
-      bgTop: [14, 38, 66],
-      bgMid: [7, 22, 42],
-      bgBot: [3, 10, 22],
-      haze: [24, 52, 82],
-      rayCore: [255, 228, 165],
-      rayEdge: [214, 158, 72],
-      fishBody: [6, 15, 29],
-      fishBodyLight: [14, 30, 52],
-      fishRimBright: [255, 224, 148],
-      fishRimSoft: [204, 149, 68],
-      reefFar: [8, 22, 40],
-      reefMid: [5, 14, 28],
-      reefNear: [3, 9, 19],
-      reefRim: [212, 160, 82],
+      bgTop: [28, 78, 126],
+      bgMid: [15, 48, 86],
+      bgBot: [7, 22, 46],
+      haze: [54, 114, 166],
+      rayCore: [255, 238, 182],
+      rayEdge: [232, 174, 84],
+      fishBody: [7, 19, 36],
+      fishBodyLight: [16, 38, 66],
+      fishRimBright: [255, 228, 152],
+      fishRimSoft: [212, 158, 74],
+      reefFar: [14, 38, 66],
+      reefMid: [9, 24, 46],
+      reefNear: [5, 14, 28],
+      reefRim: [218, 168, 88],
       plankton: [255, 232, 168],
-      glowAccent: [255, 214, 128]
+      glowAccent: [255, 218, 134]
     },
     twilight: {
-      bgTop: [19, 22, 56],
-      bgMid: [11, 14, 39],
-      bgBot: [4, 7, 21],
-      haze: [36, 28, 68],
-      rayCore: [246, 206, 148],
-      rayEdge: [186, 124, 74],
-      fishBody: [7, 11, 27],
-      fishBodyLight: [19, 20, 48],
-      fishRimBright: [255, 214, 142],
-      fishRimSoft: [192, 134, 78],
-      reefFar: [12, 14, 36],
-      reefMid: [7, 10, 26],
-      reefNear: [4, 6, 16],
-      reefRim: [196, 142, 86],
-      plankton: [255, 228, 162],
-      glowAccent: [255, 204, 126]
+      bgTop: [40, 24, 82],
+      bgMid: [22, 14, 54],
+      bgBot: [8, 6, 26],
+      haze: [62, 32, 98],
+      rayCore: [238, 198, 150],
+      rayEdge: [168, 108, 92],
+      fishBody: [8, 10, 28],
+      fishBodyLight: [22, 18, 52],
+      fishRimBright: [255, 212, 144],
+      fishRimSoft: [188, 128, 84],
+      reefFar: [18, 14, 42],
+      reefMid: [10, 9, 28],
+      reefNear: [5, 5, 16],
+      reefRim: [192, 138, 92],
+      plankton: [255, 228, 164],
+      glowAccent: [255, 206, 128]
     },
     midnight: {
-      bgTop: [6, 12, 30],
-      bgMid: [4, 8, 22],
-      bgBot: [2, 4, 12],
-      haze: [16, 22, 48],
-      rayCore: [232, 206, 154],
-      rayEdge: [142, 114, 72],
-      fishBody: [4, 7, 18],
-      fishBodyLight: [11, 17, 36],
-      fishRimBright: [255, 234, 168],
-      fishRimSoft: [188, 144, 74],
-      reefFar: [6, 10, 24],
-      reefMid: [4, 7, 17],
-      reefNear: [2, 4, 11],
-      reefRim: [176, 136, 74],
-      plankton: [255, 240, 186],
-      glowAccent: [255, 224, 144]
+      bgTop: [3, 6, 18],
+      bgMid: [2, 4, 13],
+      bgBot: [1, 2, 6],
+      haze: [8, 12, 28],
+      rayCore: [204, 184, 138],
+      rayEdge: [104, 86, 56],
+      fishBody: [8, 15, 34],
+      fishBodyLight: [15, 24, 48],
+      fishRimBright: [255, 238, 176],
+      fishRimSoft: [198, 156, 86],
+      reefFar: [4, 7, 18],
+      reefMid: [2, 4, 12],
+      reefNear: [1, 2, 7],
+      reefRim: [148, 114, 62],
+      plankton: [255, 244, 196],
+      glowAccent: [255, 230, 152]
     }
   };
 
@@ -75,9 +75,19 @@
       out[k] = lerpRgb(a[k], b[k], t);
     }
     out.depth = d;
-    out.rayStrength = lerp(1.0, 0.42, d);
-    out.surfaceVisibility = clamp(1 - d * 1.15, 0.12, 1);
-    out.bioStrength = lerp(0.55, 1.35, d);
+    if (d < 0.5) {
+      out.rayStrength = lerp(1.38, 0.46, t);
+      out.rayWidthScale = lerp(1.32, 0.62, t);
+      out.surfaceVisibility = lerp(1.0, 0.34, t);
+      out.bioStrength = lerp(0.25, 0.85, t);
+      out.hazeAlpha = lerp(0.36, 0.26, t);
+    } else {
+      out.rayStrength = lerp(0.46, 0.04, t);
+      out.rayWidthScale = lerp(0.62, 0.30, t);
+      out.surfaceVisibility = lerp(0.34, 0.02, t);
+      out.bioStrength = lerp(0.85, 1.75, t);
+      out.hazeAlpha = lerp(0.26, 0.11, t);
+    }
     return out;
   }
 
@@ -144,13 +154,11 @@
 
   // Compute how strongly a point (x, y) is illuminated by the top-left diagonal sunbeams
   function sampleSunbeamLight(x, y, w, h, time, depth) {
-    // Diagonal coordinate perpendicular to sunrays coming from top-left (~56 deg)
     const nx = x / Math.max(1, w);
     const ny = y / Math.max(1, h);
     const rayAngle = 0.62 + Math.sin(time * 0.14) * 0.055;
     const u = nx - ny * rayAngle;
 
-    // Combine 4 gentle swaying shafts matching the rendered sunbeams
     let light = 0;
     const beams = [
       { center: 0.06, width: 0.09, phase: 0.2 },
@@ -166,10 +174,10 @@
       light += Math.exp(-d * d * 2.2) * pulse;
     }
 
-    // Attenuate slightly toward bottom, retain rim glow near center vortex
     const verticalFade = clamp(1.18 - ny * 0.78, 0.18, 1.0);
-    const depthScale = lerp(1.0, 0.55, depth);
-    return clamp(light * verticalFade * depthScale, 0, 1.15);
+    // Sunbeams fade sharply as the ocean dives from surface -> twilight -> midnight
+    const depthScale = depth < 0.5 ? lerp(1.08, 0.46, depth * 2) : lerp(0.46, 0.08, (depth - 0.5) * 2);
+    return clamp(light * verticalFade * depthScale, 0, 1.2);
   }
 
   NS.Palette = {
