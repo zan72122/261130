@@ -123,15 +123,20 @@ addInitialTrain();
 // ------------------------------------------------------------
 // 4-Axis Branching State & Milestones
 // ------------------------------------------------------------
+const STATION_LONG_PRESS_SEC = 1.5;
+
 const state = {
-  headDist: 16.0,
+  headDist: Math.max(1.0, trackSystem.stationDistA - 2.2),
   speed: 3.1,
   targetSpeed: 3.1,
+  carSpacing: BASE_CAR_SPACING,
   wheelAngle: 0,
   chugAccum: 0,
   steamTimer: 0,
   chimneyTimer: 0,
   petalTimer: 0,
+  expandTipTimer: 0,
+  expandBoostTimer: 0,
 
   // Axis 2: Tap tempo (decays smoothly over time)
   tapTempo: 0, // 0 = slow/relaxed, 1 = rapid energetic tapping
@@ -142,10 +147,13 @@ const state = {
   stationPauseTimer: 0,
   stationStopCooldown: 0,
 
-  // Celebration Lap (triggered by Station Long-Press!)
+  // Celebration Lap (triggered by Station Long-Press >= 1.5s then release!)
   celebrating: false,
   celebrateDistLeft: 0,
+  celebrateTotalDist: 0,
   celebrateSparkTimer: 0,
+  celebrateConfettiTimer: 0,
+  celebrateMidWhistleDone: false,
 
   // Smooth atmosphere factors (Axis 4: Day -> Sunset -> Night Express -> Festival)
   duskFactor: 0,
@@ -158,16 +166,13 @@ const state = {
 
   // Subtle camera bump on coupling
   coupleShake: 0,
-  expandBlend: 1,
-  expandFromPositions: null,
 };
 
-function computeCarSpacing() {
+function computeTargetCarSpacing() {
   const count = cars.length;
-  const activeLen = trackSystem.getActiveLength();
-  // Up to 50 cars on expanded loop (~76.5 units): 50 * 1.38 = 69.0 (~90% of loop -> head almost meets tail!)
-  // Above 50 cars, gently tighten spacing so extra cars keep adding seamlessly without overlapping!
-  const maxTrainSpan = activeLen * 0.935;
+  const effectiveLen = trackSystem.getEffectiveLength(state.headDist);
+  // Up to 50 cars on expanded loop (~78 units): smoothly expands from starter oval spacing to grand loop spacing!
+  const maxTrainSpan = effectiveLen * 0.935;
   return Math.min(BASE_CAR_SPACING, maxTrainSpan / Math.max(1, count));
 }
 
@@ -188,12 +193,13 @@ function checkMilestones() {
     state.targetNight = 0.0;
   }
 
-  // Trigger celebratory milestone reactions (strictly once per milestone, loose simple car-count rules!)
+  // Trigger celebratory milestone reactions (strictly once per milestone)
   const triggers = [
     { at: 8, pos: new THREE.Vector3(-1.35, 1.6, -3.5), color: 0xffe46b },
     { at: 16, pos: new THREE.Vector3(2.3, 1.4, 0.5), color: 0xffa654 },
-    { at: 24, pos: new THREE.Vector3(-3.0, 1.2, 3.05), color: 0x6ce5ff },
-    { at: 36, pos: new THREE.Vector3(-1.35, 1.8, -2.5), color: 0xffcf66 },
+    { at: 24, pos: new THREE.Vector3(-3.6, 1.1, -1.62), color: 0x6ce5ff },
+    { at: 28, pos: new THREE.Vector3(7.25, 1.6, -4.35), color: 0xd8a8ff },
+    { at: 36, pos: new THREE.Vector3(5.85, 3.2, 4.95), color: 0xffcf66 },
     { at: 50, pos: new THREE.Vector3(-1.35, 2.2, -2.5), color: 0xff6b8b },
   ];
 
@@ -204,20 +210,25 @@ function checkMilestones() {
       particles.spawnSparkleBurst(tr.pos, 22, tr.color);
 
       if (tr.at === 24) {
-        // Snapshot current car positions so they glide smoothly onto the expanded Loop B over 0.85s!
-        state.expandFromPositions = carPositions.map((p) => p.clone());
-        state.expandBlend = 0;
-        const newHeadDist = trackSystem.triggerExpansion(carPositions[0]);
-        if (newHeadDist !== null) state.headDist = newHeadDist;
-        particles.spawnWaterRipple(-3.0, 4.6, 1.6);
-        particles.spawnWaterRipple(-2.2, 5.4, 1.3);
-        particles.spawnWaterRipple(-3.8, 5.1, 1.4);
+        // Begin progressive 3.6s river-crossing track extension & seamless turnout onto Loop B!
+        state.atStation = false;
+        state.expandBoostTimer = 5.5;
+        trackSystem.triggerExpansion(state.headDist);
         audio.playWhistle('celebrate');
+      } else if (tr.at === 28) {
+        particles.spawnSparkleBurst(new THREE.Vector3(1.1, 1.6, 5.45), 16, 0x8ce8c4);
+      } else if (tr.at === 36) {
+        // Celebrate the newly built Grand Clock Tower & Village Schoolhouse!
+        particles.spawnSparkleBurst(new THREE.Vector3(1.2, 2.2, -5.5), 22, 0xffe46b);
+        particles.spawnConfettiBurst(new THREE.Vector3(5.85, 3.4, 4.95), 36, 2.6, 4.2);
+        particles.spawnConfettiBurst(new THREE.Vector3(1.2, 2.3, -5.5), 28, 2.4, 4.0);
+        audio.playWhistle('peppy');
       } else if (tr.at === 50) {
-        // Grand 50-car Festival celebration sparkles across the town!
+        // Grand 50-car Festival celebration: lanterns, bunting flags & town-wide confetti!
         particles.spawnSparkleBurst(new THREE.Vector3(2.3, 1.8, 0.6), 18, 0xffe46b);
         particles.spawnSparkleBurst(new THREE.Vector3(-3.0, 1.8, 3.0), 18, 0xff758f);
-        particles.spawnSparkleBurst(new THREE.Vector3(3.6, 1.6, 7.6), 16, 0xffbe3b);
+        particles.spawnSparkleBurst(new THREE.Vector3(5.85, 3.2, 4.95), 20, 0xffbe3b);
+        particles.spawnTownConfettiCelebration();
         audio.playWhistle('celebrate');
       }
     }
@@ -252,7 +263,8 @@ function coupleNewCar() {
   }
 
   // Position new car immediately at tail so coupling sparks appear at the exact coupler!
-  const spacing = computeCarSpacing();
+  const spacing = Math.min(state.carSpacing, computeTargetCarSpacing());
+  state.carSpacing = spacing;
   const tailDist = state.headDist - (cars.length - 1) * spacing;
   const p = new THREE.Vector3();
   const t = new THREE.Vector3();
@@ -278,14 +290,25 @@ function coupleNewCar() {
 function startCelebrationLap() {
   audio.unlock();
   state.atStation = false;
+  state.stationStopCooldown = 8.0;
   state.celebrating = true;
-  state.celebrateDistLeft = trackSystem.getActiveLength() * 1.05;
+  state.speed = Math.max(state.speed, 6.2); // Crisp immediate surge out of the station!
+  const lapLen = trackSystem.getActiveLength();
+  state.celebrateTotalDist = lapLen;
+  state.celebrateDistLeft = lapLen;
+  state.celebrateSparkTimer = 0;
+  state.celebrateConfettiTimer = 0;
+  state.celebrateMidWhistleDone = false;
+
   crowd.triggerDepartureSignal();
+  diorama.triggerStationPulse();
+  audio.playWhistle('celebrate');
   audio.playDepartureBell();
-  setTimeout(() => {
-    audio.playWhistle('celebrate');
-  }, 550);
-  particles.spawnSparkleBurst(new THREE.Vector3(-1.35, 1.5, -2.5), 24, 0xffe46b);
+
+  // Unmistakable celebratory confetti burst over the station & entire town + big steam puff!
+  particles.spawnTownConfettiCelebration();
+  particles.spawnSparkleBurst(new THREE.Vector3(-1.35, 1.8, -2.9), 30, 0xffe46b);
+  particles.spawnSteam(carPositions[0].clone().add(new THREE.Vector3(0, 0.9, 0)), 1.35, 0xfff2c2, 1.25);
 }
 
 // ------------------------------------------------------------
@@ -352,8 +375,9 @@ let lastX = 0;
 let lastY = 0;
 let isDragging = false;
 let holdingStation = false;
+let stationHoldStart = 0;
 let stationHoldElapsed = 0;
-let stationCelebrationFired = false;
+let stationChargeReady = false;
 let pinchStartDist = 0;
 let pinchStartZoom = 0;
 
@@ -361,7 +385,7 @@ function hitTestStation(clientX, clientY) {
   ndcPointer.x = (clientX / window.innerWidth) * 2 - 1;
   ndcPointer.y = -(clientY / window.innerHeight) * 2 + 1;
   raycaster.setFromCamera(ndcPointer, camera);
-  const hits = raycaster.intersectObject(diorama.stationHitTarget, false);
+  const hits = raycaster.intersectObjects(diorama.stationHitObjects, true);
   return hits.length > 0;
 }
 
@@ -379,11 +403,13 @@ dom.addEventListener('pointerdown', (e) => {
     downY = lastY = e.clientY;
     isDragging = false;
     holdingStation = hitTestStation(e.clientX, e.clientY);
+    stationHoldStart = performance.now() * 0.001;
     stationHoldElapsed = 0;
-    stationCelebrationFired = false;
+    stationChargeReady = false;
   } else if (activePointers.size === 2) {
     // Begin two-finger pinch zoom
     holdingStation = false;
+    stationChargeReady = false;
     isDragging = true;
     const pts = Array.from(activePointers.values());
     pinchStartDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
@@ -407,9 +433,11 @@ dom.addEventListener('pointermove', (e) => {
 
   if (e.pointerId !== primaryId) return;
   const totalMove = Math.hypot(e.clientX - downX, e.clientY - downY);
-  if (totalMove > 11) {
+  const dragThreshold = holdingStation ? 22 : 11;
+  if (totalMove > dragThreshold) {
     isDragging = true;
     holdingStation = false;
+    stationChargeReady = false;
   }
 
   if (isDragging) {
@@ -437,22 +465,29 @@ dom.addEventListener('pointermove', (e) => {
   lastY = e.clientY;
 });
 
-function handlePointerEnd(e) {
+function handlePointerEnd(e, isCancel = false) {
   activePointers.delete(e.pointerId);
   if (e.pointerId === primaryId) {
-    if (!isDragging && !stationCelebrationFired) {
-      // Crisp tap anywhere (even a short tap on the station!) couples 1 new car!
-      coupleNewCar();
+    const heldSec = performance.now() * 0.001 - stationHoldStart;
+    if (!isCancel && !isDragging) {
+      if (holdingStation && (stationChargeReady || heldSec >= STATION_LONG_PRESS_SEC)) {
+        // Released after holding Station for >= 1.5s -> unmistakable Departure Celebration!
+        startCelebrationLap();
+      } else if (heldSec < 0.65) {
+        // Crisp tap anywhere (even a short tap on the station!) couples 1 new car!
+        coupleNewCar();
+      }
     }
     primaryId = null;
     holdingStation = false;
     stationHoldElapsed = 0;
+    stationChargeReady = false;
     isDragging = false;
   }
 }
 
-dom.addEventListener('pointerup', handlePointerEnd);
-dom.addEventListener('pointercancel', handlePointerEnd);
+dom.addEventListener('pointerup', (e) => handlePointerEnd(e, false));
+dom.addEventListener('pointercancel', (e) => handlePointerEnd(e, true));
 
 dom.addEventListener(
   'wheel',
@@ -544,6 +579,7 @@ function updateAtmosphere(dt) {
 const samplePos = new THREE.Vector3();
 const sampleTan = new THREE.Vector3();
 const chimneyWorld = new THREE.Vector3();
+const expandTipPos = new THREE.Vector3();
 let prevTime = performance.now() * 0.001;
 
 function animate() {
@@ -553,28 +589,28 @@ function animate() {
   const dt = Math.min(0.05, Math.max(0.001, now - prevTime));
   prevTime = now;
 
-  // 1. Station long-press charge logic
-  if (holdingStation && !isDragging && !stationCelebrationFired) {
-    stationHoldElapsed += dt;
-    const charge = Math.min(1, stationHoldElapsed / 0.42);
-    diorama.setStationChargeRing(charge, now);
-    if (stationHoldElapsed >= 0.42) {
-      stationCelebrationFired = true;
-      holdingStation = false;
-      diorama.setStationChargeRing(0, now);
-      startCelebrationLap();
+  // 1. Station long-press charge logic (real wall-clock >= 1.5s hold, launch celebration on release!)
+  if (holdingStation && !isDragging) {
+    stationHoldElapsed = now - stationHoldStart;
+    const charge = Math.min(1, stationHoldElapsed / STATION_LONG_PRESS_SEC);
+    if (stationHoldElapsed >= STATION_LONG_PRESS_SEC && !stationChargeReady) {
+      stationChargeReady = true;
+      particles.spawnSparkleBurst(new THREE.Vector3(-1.35, 1.6, -2.9), 18, 0xffbe3b);
+      audio.playDepartureBell();
     }
+    diorama.setStationChargeRing(charge, now, stationChargeReady);
   } else {
-    diorama.setStationChargeRing(0, now);
+    diorama.setStationChargeRing(0, now, false);
   }
 
   // 2. Axis 2: Tap Tempo decay & Train Speed Physics
   state.tapTempo = Math.max(0, state.tapTempo - dt * 0.14);
   if (state.stationStopCooldown > 0) state.stationStopCooldown -= dt;
+  if (state.expandBoostTimer > 0) state.expandBoostTimer -= dt;
 
   // Check if locomotive is passing right in front of the Station (for polite slow-tempo stop)
   const locoDistToStation = carPositions[0].distanceTo(trackSystem.stationPos);
-  const isSlowCruise = state.tapTempo < 0.28 && !state.celebrating;
+  const isSlowCruise = state.tapTempo < 0.28 && !state.celebrating && state.expandBoostTimer <= 0;
 
   if (state.atStation) {
     state.stationPauseTimer -= dt;
@@ -591,13 +627,18 @@ function animate() {
     state.stationPauseTimer = 2.6;
     crowd.triggerDepartureSignal();
   } else if (state.celebrating) {
-    state.targetSpeed = 6.8;
+    // Unmistakably fast joyful celebration lap (~2.5x - 3.5x normal cruise speed!)
+    state.targetSpeed = Math.max(9.8, (2.65 + state.tapTempo * 2.75) * 2.4);
+  } else if (state.expandBoostTimer > 0) {
+    // Brisk eager cruise while entering the newly built river-crossing expansion
+    state.targetSpeed = Math.max(4.9, 2.65 + state.tapTempo * 2.75);
   } else {
-    // Smooth speed curve from gentle miniature cruise (2.6) to brisk fast-tap express (5.6)
-    state.targetSpeed = 2.65 + state.tapTempo * 3.0;
+    // Smooth speed curve from gentle miniature cruise (2.65) to brisk fast-tap express (5.4)
+    state.targetSpeed = 2.65 + state.tapTempo * 2.75;
   }
 
-  state.speed += (state.targetSpeed - state.speed) * Math.min(1, dt * 3.5);
+  const speedLerp = state.celebrating ? 7.2 : 3.5;
+  state.speed += (state.targetSpeed - state.speed) * Math.min(1, dt * speedLerp);
 
   const stepDist = state.speed * dt;
   state.headDist += stepDist;
@@ -606,35 +647,43 @@ function animate() {
   if (state.celebrating) {
     state.celebrateDistLeft -= stepDist;
     state.celebrateSparkTimer += dt;
-    if (state.celebrateSparkTimer > 0.09) {
+    state.celebrateConfettiTimer += dt;
+
+    if (state.celebrateSparkTimer > 0.08) {
       state.celebrateSparkTimer = 0;
-      particles.spawnSparkleBurst(carPositions[0].clone().add(new THREE.Vector3(0, 0.8, 0)), 3, 0xffe46b);
+      particles.spawnSparkleBurst(carPositions[0].clone().add(new THREE.Vector3(0, 0.85, 0)), 4, 0xffe46b);
+    }
+    if (state.celebrateConfettiTimer > 0.2) {
+      state.celebrateConfettiTimer = 0;
+      // Shower fresh colorful confetti above the speeding locomotive & station + random town spots!
+      particles.spawnConfettiBurst(carPositions[0].clone().add(new THREE.Vector3(0, 1.0, 0)), 9, 2.0, 3.6);
+      const rx = -6.5 + Math.random() * 14.0;
+      const rz = -5.5 + Math.random() * 12.0;
+      particles.spawnConfettiBurst(new THREE.Vector3(rx, 2.2, rz), 10, 2.4, 3.4);
+    }
+    if (!state.celebrateMidWhistleDone && state.celebrateDistLeft < state.celebrateTotalDist * 0.5) {
+      state.celebrateMidWhistleDone = true;
+      audio.playWhistle('celebrate');
     }
     if (state.celebrateDistLeft <= 0) {
       state.celebrating = false;
     }
   }
 
-  // Maintain continuous lap queue for seamless turnout expansion at 24 cars
-  const spacing = computeCarSpacing();
+  // Maintain continuous lap queue & smooth spacing for seamless turnout expansion at 24 cars
+  const targetSpacing = computeTargetCarSpacing();
+  state.carSpacing += (targetSpacing - state.carSpacing) * Math.min(1, dt * 3.2);
+  const spacing = state.carSpacing;
   const tailDist = state.headDist - (cars.length - 1) * spacing;
   trackSystem.ensureLapsForHead(state.headDist);
   trackSystem.pruneOldLaps(tailDist);
 
   // 3. Place & Animate Every Car on the Track!
-  if (state.expandBlend < 1) {
-    state.expandBlend = Math.min(1, state.expandBlend + dt * 1.3);
-  }
-  const blendEase = state.expandBlend * state.expandBlend * (3 - 2 * state.expandBlend);
   const carLengthScale = Math.min(1, spacing / BASE_CAR_SPACING);
   for (let i = 0; i < cars.length; i++) {
     const car = cars[i];
     const dist = state.headDist - i * spacing;
     trackSystem.sampleAtDistance(dist, samplePos, sampleTan);
-
-    if (state.expandBlend < 1 && state.expandFromPositions && i < state.expandFromPositions.length) {
-      samplePos.lerpVectors(state.expandFromPositions[i], samplePos, blendEase);
-    }
     carPositions[i].copy(samplePos);
 
     // Elastic coupling pop-in spring
@@ -740,8 +789,36 @@ function animate() {
     particles.spawnPetal(new THREE.Vector3(bx, 2.2 + Math.random() * 0.8, bz));
   }
 
-  // 5. Update World, Track, Crowd, Particles, Lighting, Camera
-  trackSystem.update(dt);
+  // 5. Update World, Track (with progressive extension events!), Crowd, Particles, Lighting, Camera
+  const trackEvents = trackSystem.update(dt);
+  if (trackSystem.getExpansionTip(expandTipPos)) {
+    state.expandTipTimer += dt;
+    if (state.expandTipTimer > 0.055) {
+      state.expandTipTimer = 0;
+      particles.spawnSparkleBurst(expandTipPos.clone().add(new THREE.Vector3(0, 0.3, 0)), 4, 0xffe46b);
+      particles.spawnSteam(expandTipPos.clone().add(new THREE.Vector3(0, 0.2, 0)), 0.65, 0xfff8e2, 0.55);
+    }
+  }
+  if (trackEvents.upperBridgeJustBuilt) {
+    diorama.activateUpperBridge();
+    particles.spawnSparkleBurst(new THREE.Vector3(-8.2, 0.9, -1.78), 18, 0x6ce5ff);
+  }
+  if (trackEvents.outerCrossingJustBuilt) {
+    crowd.activateOuterCrossing();
+    audio.playCrossingDing();
+    particles.spawnSparkleBurst(new THREE.Vector3(3.55, 1.0, 7.9), 18, 0xffe46b);
+  }
+  if (trackEvents.stoneBridgeJustBuilt) {
+    diorama.activateStoneBridge();
+    particles.spawnSparkleBurst(new THREE.Vector3(-3.0, 1.4, 3.05), 26, 0x6ce5ff);
+    particles.spawnWaterRipple(-3.0, 4.6, 1.6);
+    particles.spawnWaterRipple(-2.2, 5.4, 1.3);
+    particles.spawnWaterRipple(-3.8, 5.1, 1.4);
+  }
+  if (trackEvents.justFinished) {
+    particles.spawnSparkleBurst(new THREE.Vector3(2.8, 0.9, 2.95), 20, 0xffe46b);
+  }
+
   diorama.update(dt, now);
   const crowdEvents = crowd.update(
     dt,
@@ -783,11 +860,25 @@ window.__DENSHA__ = {
   getState: () => ({
     cars: cars.length,
     expanded: trackSystem.expanded,
+    expandProgress: trackSystem.expandVisualT,
     dusk: state.duskFactor,
     night: state.nightFactor,
     celebrating: state.celebrating,
     speed: state.speed,
+    stationChargeReady,
+    upperBridgeActive: diorama.upperBridgePop.active,
+    stoneBridgeActive: diorama.stoneBridgePop.active,
+    stage36Active: diorama.townMilestones.stage36.every((p) => p.active),
+    festivalActive: diorama.festivalPop.active,
   }),
+  getStationScreenPos: () => {
+    const v = new THREE.Vector3(-1.35, 1.0, -3.2);
+    v.project(camera);
+    return {
+      x: (v.x * 0.5 + 0.5) * window.innerWidth,
+      y: (-v.y * 0.5 + 0.5) * window.innerHeight,
+    };
+  },
 };
 
 animate();
