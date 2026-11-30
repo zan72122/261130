@@ -487,17 +487,22 @@
       }
     }
 
-    drawBackground(ctx, camLeft, camRight, time, wrapCount) {
+    drawBackground(ctx, camLeft, camRight, time, wrapCount, camTop = 0, camBottom = M.WORLD.height) {
       const T = M.Textures;
       const i0 = Math.floor(this.currentStageBlend);
       const i1 = Math.min(M.STAGES.length - 1, i0 + 1);
       const f = this.currentStageBlend - i0;
       const st0 = M.STAGES[i0];
       const st1 = M.STAGES[i1];
+      const topY = Math.min(0, camTop - 40);
 
-      // 1. Live winter sky gradient
+      // 1. Live winter sky gradient (seamlessly extends upward when zoomed out)
       const skyTop = M.lerpColor(st0.skyTop, st1.skyTop, f);
       const skyBot = M.lerpColor(st0.skyBottom, st1.skyBottom, f);
+      if (topY < 0) {
+        ctx.fillStyle = skyTop;
+        ctx.fillRect(camLeft - 60, topY, camRight - camLeft + 120, -topY + 4);
+      }
       const skyGrad = ctx.createLinearGradient(0, 0, 0, 540);
       skyGrad.addColorStop(0, skyTop);
       skyGrad.addColorStop(1, skyBot);
@@ -516,6 +521,14 @@
           ctx.beginPath();
           ctx.arc(sx, sy, 1.5 + (s % 3) * 0.9, 0, Math.PI * 2);
           ctx.fill();
+          if (camTop < -20 && sx > 1430) {
+            const syHigh = topY + 24 + ((sy * 1.7) % Math.max(40, -topY));
+            if (syHigh < 24) {
+              ctx.beginPath();
+              ctx.arc(sx, syHigh, 1.4 + (s % 3) * 0.8, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          }
         }
       }
 
@@ -536,10 +549,13 @@
       ctx.restore();
 
       // Distant snow layer outside window
-      this._drawSnowLayer(ctx, 0, camLeft, camRight);
+      this._drawSnowLayer(ctx, 0, camLeft, camRight, camTop, camBottom);
 
       // 2. Pre-baked cozy cabin interior, shelf alcove, draped shawl, window & ceramic mug!
       if (T.cabinBackdrop && camLeft < 1480) {
+        if (camTop < 2) {
+          this._drawCabinUpperExtension(ctx, topY);
+        }
         ctx.drawImage(T.cabinBackdrop, 0, 0);
       }
 
@@ -576,6 +592,28 @@
       for (const ch of this.terrainChunks) {
         if (ch.offsetX + ch.width < camLeft - 40 || ch.offsetX > camRight + 40) continue;
         ctx.drawImage(ch.canvas, ch.offsetX, 0);
+      }
+
+      // Seamless lower snow tabletop & brook extension when camera zooms out past WORLD.height
+      if (camBottom > M.WORLD.height - 2) {
+        const extH = camBottom - M.WORLD.height + 50;
+        ctx.save();
+        ctx.fillStyle = '#cab9a1';
+        ctx.fillRect(camLeft - 60, M.WORLD.height - 2, camRight - camLeft + 120, extH);
+        ctx.fillStyle = T.snowFeltPattern;
+        ctx.fillRect(camLeft - 60, M.WORLD.height - 2, camRight - camLeft + 120, extH);
+
+        const bxExt = M.WORLD.brookX;
+        const bwExt = M.WORLD.brookWidth;
+        if (bxExt + bwExt + 60 > camLeft && bxExt - 60 < camRight) {
+          ctx.fillStyle = 'rgba(42, 54, 62, 0.22)';
+          ctx.fillRect(bxExt - 38, M.WORLD.height - 2, bwExt + 90, extH);
+          ctx.fillStyle = '#2b5868';
+          ctx.fillRect(bxExt - 22, M.WORLD.height - 2, bwExt + 58, extH);
+          ctx.fillStyle = T.feltPattern;
+          ctx.fillRect(bxExt - 22, M.WORLD.height - 2, bwExt + 58, extH);
+        }
+        ctx.restore();
       }
 
       // 5. Live animated stitched cream-ice ripples on the winter brook
@@ -648,6 +686,52 @@
       }
     }
 
+    _drawCabinUpperExtension(ctx, topY) {
+      const T = M.Textures;
+      const extH = -topY + 8;
+      ctx.save();
+
+      // Continue left log cabin wall upward with matching horizontal felt logs
+      const wallW = 830;
+      ctx.fillStyle = '#5a3925';
+      ctx.fillRect(-20, topY, wallW + 20, extH);
+
+      const logH = 74;
+      const firstRow = Math.floor((topY + 8) / logH) - 1;
+      for (let row = firstRow; row < 0; row++) {
+        const y0 = row * logH - 8;
+        const logGrad = ctx.createLinearGradient(0, y0, 0, y0 + logH);
+        logGrad.addColorStop(0, '#6a432a');
+        logGrad.addColorStop(0.26, '#9d6c47');
+        logGrad.addColorStop(0.58, '#855737');
+        logGrad.addColorStop(0.88, '#4e2f1d');
+        logGrad.addColorStop(1, '#321c10');
+        ctx.fillStyle = logGrad;
+        ctx.beginPath();
+        ctx.roundRect(-10, y0 + 2, wallW + 10, logH - 4, 24);
+        ctx.fill();
+      }
+      ctx.fillStyle = T.feltPattern;
+      ctx.fillRect(-10, topY, wallW + 10, extH);
+
+      // Continue alcove wall & vertical timber pillar upward
+      ctx.fillStyle = '#6a4126';
+      ctx.fillRect(760, topY, 286, extH);
+      const pillarGrad = ctx.createLinearGradient(744, 0, 816, 0);
+      pillarGrad.addColorStop(0, '#5a3822');
+      pillarGrad.addColorStop(0.45, '#8f5e3b');
+      pillarGrad.addColorStop(1, '#4a2b18');
+      ctx.fillStyle = pillarGrad;
+      ctx.fillRect(744, topY, 68, extH);
+
+      // Continue wooden timber header above window frame (x = 1036 .. 1426)
+      ctx.fillStyle = '#7c4e2f';
+      ctx.fillRect(1036, topY, 390, extH);
+      ctx.fillStyle = T.feltPattern;
+      ctx.fillRect(744, topY, 682, extH);
+      ctx.restore();
+    }
+
     _drawCabinDecorBasket(ctx, x, y) {
       const T = M.Textures;
       ctx.save();
@@ -705,7 +789,7 @@
       ctx.restore();
     }
 
-    drawForeground(ctx, camLeft, camRight, time) {
+    drawForeground(ctx, camLeft, camRight, time, camTop = 0, camBottom = M.WORLD.height) {
       const T = M.Textures;
 
       // Foreground snowy tufts framing bottom diorama edges
@@ -779,14 +863,28 @@
         ctx.restore();
       }
 
-      this._drawSnowLayer(ctx, 1, camLeft, camRight);
-      this._drawSnowLayer(ctx, 2, camLeft, camRight);
+      this._drawSnowLayer(ctx, 1, camLeft, camRight, camTop, camBottom);
+      this._drawSnowLayer(ctx, 2, camLeft, camRight, camTop, camBottom);
     }
 
-    _drawSnowLayer(ctx, layer, camLeft, camRight) {
+    _drawSnowLayer(ctx, layer, camLeft, camRight, camTop = 0, camBottom = M.WORLD.height) {
       const T = M.Textures;
       const totalInLayer = this.snowflakes.length;
       const activeStride = this.snowRate < 0.5 ? 2 : 1;
+      const worldH = M.WORLD.height;
+
+      const drawFlake = (x, y, r, alpha) => {
+        if (layer === 2 && T.bokehSnowSprite) {
+          ctx.globalAlpha = alpha;
+          ctx.drawImage(T.bokehSnowSprite, x - r, y - r, r * 2, r * 2);
+        } else {
+          ctx.globalAlpha = alpha;
+          ctx.fillStyle = '#fffcf5';
+          ctx.beginPath();
+          ctx.arc(x, y, r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      };
 
       ctx.save();
       for (let i = 0; i < totalInLayer; i += activeStride) {
@@ -795,15 +893,12 @@
         if (sf.x < camLeft - 24 || sf.x > camRight + 24) continue;
 
         const r = sf.r * this.snowSize;
-        if (layer === 2 && T.bokehSnowSprite) {
-          ctx.globalAlpha = sf.alpha;
-          ctx.drawImage(T.bokehSnowSprite, sf.x - r, sf.y - r, r * 2, r * 2);
-        } else {
-          ctx.globalAlpha = sf.alpha;
-          ctx.fillStyle = '#fffcf5';
-          ctx.beginPath();
-          ctx.arc(sf.x, sf.y, r, 0, Math.PI * 2);
-          ctx.fill();
+        drawFlake(sf.x, sf.y, r, sf.alpha);
+        if (camTop < -20 && sf.y - worldH >= camTop - 24) {
+          drawFlake(sf.x, sf.y - worldH, r, sf.alpha);
+        }
+        if (camBottom > worldH + 20 && sf.y + worldH <= camBottom + 24) {
+          drawFlake(sf.x, sf.y + worldH, r, sf.alpha);
         }
       }
       ctx.restore();
