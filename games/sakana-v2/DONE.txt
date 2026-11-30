@@ -1,12 +1,12 @@
       24 index.html
       28 style.css
      107 js/math.js
-     181 js/palette.js
+     189 js/palette.js
      371 js/audio.js
-     250 js/formations.js
-     409 js/input.js
-     974 js/environment.js
+     441 js/formations.js
+     414 js/input.js
+    1001 js/environment.js
      583 js/creatures.js
-     632 js/fish.js
-     242 js/main.js
-    3801 total
+     706 js/fish.js
+     253 js/main.js
+    4117 total
