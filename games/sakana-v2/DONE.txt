@@ -3,10 +3,10 @@
      107 js/math.js
      189 js/palette.js
      371 js/audio.js
-     441 js/formations.js
-     414 js/input.js
-    1001 js/environment.js
+     478 js/formations.js
+     417 js/input.js
+    1005 js/environment.js
      583 js/creatures.js
-     706 js/fish.js
-     253 js/main.js
-    4117 total
+     755 js/fish.js
+     231 js/main.js
+    4188 total
