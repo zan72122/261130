@@ -344,8 +344,18 @@ export class CrowdSystem {
       },
       {
         stageRequired: 28,
+        homePos: new THREE.Vector3(6.35, 0.08, -3.5),
+        colors: [0x9b6bd4, 0xf0be36, 0xe86858],
+      },
+      {
+        stageRequired: 36,
         homePos: new THREE.Vector3(1.1, 0.08, -4.35),
         colors: [0x3b6cb8, 0xe86838, 0x5cb848],
+      },
+      {
+        stageRequired: 36,
+        homePos: new THREE.Vector3(5.1, 0.08, 3.9),
+        colors: [0xe84855, 0x38a3a5, 0xffbe3b],
       },
     ];
 
@@ -375,15 +385,17 @@ export class CrowdSystem {
     }
   }
 
+  activateOuterCrossing() {
+    if (this.outerCrossingActive) return;
+    this.outerCrossingActive = true;
+    this.crossings[1].active = true;
+    this.crossings[1].group.visible = true;
+  }
+
   applyMilestones(carCount) {
     for (let i = 0; i < this.stationPeople.length; i++) {
       const p = this.stationPeople[i];
       if (carCount >= p.stageRequired) p.group.visible = true;
-    }
-    if (carCount >= 24 && !this.outerCrossingActive) {
-      this.outerCrossingActive = true;
-      this.crossings[1].active = true;
-      this.crossings[1].group.visible = true;
     }
     for (let i = 0; i < this.families.length; i++) {
       const fam = this.families[i];
