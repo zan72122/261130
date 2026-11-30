@@ -27,7 +27,10 @@
       this.sparkles = [];
       this.center = { x: 640, y: 380 };
       this.history = []; // Delayed formation center/state echo for baby fish mini-school
-      this.tmpTarget = { x: 0, y: 0, tx: 0, ty: 0 };
+      this.formationLock = 0; // 0 for <=14 fish (early loose cloud); permanently locks to 1 from 15+ fish!
+      this.lastTotal = 0;
+      this.lastFormation = 'vortex';
+      this.tmpTarget = { x: 0, y: 0, tx: 0, ty: 0, eyeGlow: 0 };
       this.tmpFlow = { x: 0, y: 0 };
       this.tmpGuard = { x: 0, y: 0 };
     }
@@ -35,6 +38,9 @@
     init(w, h) {
       this.fish = [];
       this.babies = [];
+      this.formationLock = 0;
+      this.lastTotal = 0;
+      this.lastFormation = 'vortex';
       this.center.x = w * 0.5;
       this.center.y = h * 0.47;
 
@@ -108,6 +114,12 @@
         curiousSlot: idx % 12 === 1 && idx < 60, // small handful peek forward when still, keeping formation crisp
         curiousSpotX: rand(0.24, 0.76),
         curiousSpotY: rand(0.26, 0.66),
+        cloudAngle: rand(0, TAU),
+        cloudSpeed: rand(0.26, 0.52) * (Math.random() < 0.5 ? 1 : -1),
+        cloudRx: rand(0.06, 0.19),
+        cloudRy: rand(0.05, 0.14),
+        cloudFreqY: rand(0.72, 1.32),
+        eyeGlow: 0,
         feedTarget: null,
         feedTimer: 0,
         lastTx: x,
@@ -167,12 +179,20 @@
     update(dt, time, w, h, state, formations, inputMgr, creatures, env, audio) {
       const total = this.fish.length;
       const moodNorm = (state.mood + 1) * 0.5; // 0 (calm) .. 1 (excited)
-      const maxSpeed = lerp(290, 440, moodNorm);
+      const maxSpeed = lerp(340, 520, moodNorm);
       const minSpeed = 16;
+
+      // Loose cloud ONLY for <=14 fish; from 15+ fish, permanently locked onto persistent base formation!
+      const inFormationMode = total >= 15;
+      this.formationLock = inFormationMode ? damp(this.formationLock, 1, 2.4, dt) : 0;
+      const lock = this.formationLock;
+      const sameLayout = total === this.lastTotal && formations.active === this.lastFormation;
+      const minDim = Math.min(w, h);
 
       let sumX = 0;
       let sumY = 0;
       const calmFeeding = state.mood < -0.15 && total >= 8;
+      const maxFeeders = inFormationMode ? 1 : 2;
       let activeFeeders = 0;
       for (let i = 0; i < total; i++) {
         if (this.fish[i].feedTimer > 0) activeFeeders++;
@@ -188,30 +208,45 @@
         formations.sampleSlot(i, total, time, w, h, state, this.tmpTarget);
         let tx = this.tmpTarget.x;
         let ty = this.tmpTarget.y;
+        f.eyeGlow = (this.tmpTarget.eyeGlow || 0) * lock;
 
-        // Estimate moving slot velocity so fish glide seamlessly ON the curve with near-zero lag!
+        // Estimate moving slot velocity so fish glide seamlessly ON the curve with near-zero lag
         let slotVx = 0;
         let slotVy = 0;
-        if (f.hasLastTarget && dt > 0.0005) {
+        if (f.hasLastTarget && sameLayout && dt > 0.0005 && lock > 0.15) {
           const stepDx = tx - f.lastTx;
           const stepDy = ty - f.lastTy;
-          if (stepDx * stepDx + stepDy * stepDy < 65 * 65) {
-            slotVx = clamp(stepDx / dt, -240, 240);
-            slotVy = clamp(stepDy / dt, -240, 240);
+          if (stepDx * stepDx + stepDy * stepDy < 120 * 120) {
+            slotVx = clamp(stepDx / dt, -280, 280);
+            slotVy = clamp(stepDy / dt, -280, 280);
           }
         }
         f.lastTx = tx;
         f.lastTy = ty;
         f.hasLastTarget = true;
 
-        // 2. Calm-mood plankton feeding: at most 2 fish at a time dip to nibble glowing plankton
-        if (calmFeeding && activeFeeders < 2 && !f.isLeader && f.feedTimer <= 0 && Math.random() < dt * 0.14) {
+        // Early-game loose cloud (<=14 fish only); blends smoothly out as soon as 15+ fish is reached
+        if (lock < 0.999) {
+          const ca = f.cloudAngle + time * f.cloudSpeed;
+          const cloudX = formations.centerX * w + Math.cos(ca) * minDim * f.cloudRx;
+          const cloudY = formations.centerY * h + Math.sin(ca * f.cloudFreqY + f.id) * minDim * f.cloudRy;
+          tx = lerp(cloudX, tx, lock);
+          ty = lerp(cloudY, ty, lock);
+          slotVx *= lock;
+          slotVy *= lock;
+        }
+
+        // 2. Calm-mood plankton feeding (in formation mode, only nibble plankton right beside own slot!)
+        if (calmFeeding && activeFeeders < maxFeeders && !f.isLeader && f.feedTimer <= 0 && Math.random() < dt * 0.12) {
           const pl = env.plankton;
           if (pl.length > 0) {
             const pick = pl[Math.floor(Math.random() * pl.length)];
-            if (pick && pick.eatenCooldown <= 0 && Math.hypot(pick.x - f.x, pick.y - f.y) < 220) {
+            const reach = inFormationMode ? 48 : 220;
+            const refX = inFormationMode ? tx : f.x;
+            const refY = inFormationMode ? ty : f.y;
+            if (pick && pick.eatenCooldown <= 0 && Math.hypot(pick.x - refX, pick.y - refY) < reach) {
               f.feedTarget = pick;
-              f.feedTimer = 2.2;
+              f.feedTimer = inFormationMode ? 1.1 : 2.2;
               activeFeeders++;
             }
           }
@@ -219,7 +254,10 @@
         let isFeeding = false;
         if (f.feedTimer > 0 && f.feedTarget) {
           f.feedTimer -= dt;
-          if (f.feedTarget.eatenCooldown > 0) {
+          if (
+            f.feedTarget.eatenCooldown > 0 ||
+            (inFormationMode && Math.hypot(f.feedTarget.x - tx, f.feedTarget.y - ty) > 62)
+          ) {
             f.feedTarget = null;
             f.feedTimer = 0;
           } else {
@@ -241,10 +279,12 @@
           }
         }
 
-        // 3. Long stillness (5+ seconds): a small handful of curious fish gently peek forward
+        // 3. Long stillness (5+ seconds): in <=14 early cloud, curious fish peek forward;
+        //    in 15+ formation mode, fish NEVER leave their formation slots (subtle eye glint only!)
         const wantsCuriosity = f.curiousSlot && state.curiosity > 0.05;
-        f.curiousFactor = damp(f.curiousFactor, wantsCuriosity ? state.curiosity : 0, 1.4, dt);
-        if (f.curiousFactor > 0.02 && !isFeeding) {
+        const targetCuriosity = wantsCuriosity ? (inFormationMode ? state.curiosity * 0.42 : state.curiosity) : 0;
+        f.curiousFactor = damp(f.curiousFactor, targetCuriosity, 1.4, dt);
+        if (!inFormationMode && f.curiousFactor > 0.02 && !isFeeding) {
           const cx = f.curiousSpotX * w + Math.sin(time * 0.75 + f.id) * 32;
           const cy = f.curiousSpotY * h + Math.cos(time * 0.62 + f.id * 1.3) * 22;
           tx = lerp(tx, cx, f.curiousFactor * 0.75);
@@ -253,59 +293,62 @@
           slotVy *= (1 - f.curiousFactor * 0.75);
         }
 
-        // Crisp, critically-damped formation tracking so shapes stay unmistakably readable!
+        // Strong, critically-damped spring attraction to slot so formation stays permanently readable!
         const dx = tx - f.x;
         const dy = ty - f.y;
         const distToSlot = Math.hypot(dx, dy);
-        const kP = lerp(5.4, 7.6, moodNorm) * f.agility;
+        const cloudK = lerp(2.8, 3.8, moodNorm);
+        const formK = lerp(11.5, 14.5, moodNorm);
+        const kP = lerp(cloudK, formK, lock) * f.agility;
         let desiredVx = dx * kP + slotVx;
         let desiredVy = dy * kP + slotVy;
 
-        // Subtle organic living shimmer (kept small so silhouettes never blur!)
+        // Organic shimmer kept strictly small in formation mode so silhouettes stay crisp forever
         const wv = wave2D(f.x, f.y, time + f.id * 0.17);
-        desiredVx += Math.cos(wv * PI) * 8.5;
-        desiredVy += Math.sin(wv * PI) * 8.5;
+        const noiseAmp = lerp(18.0, 2.4, lock);
+        desiredVx += Math.cos(wv * PI) * noiseAmp;
+        desiredVy += Math.sin(wv * PI) * noiseAmp;
 
         // 4. Ride the player's drag water current (flow field!)
         inputMgr.sampleFlow(f.x, f.y, this.tmpFlow);
         const flowMag = Math.hypot(this.tmpFlow.x, this.tmpFlow.y);
         if (flowMag > 1) {
-          desiredVx += this.tmpFlow.x * 0.78;
-          desiredVy += this.tmpFlow.y * 0.78;
+          desiredVx += this.tmpFlow.x * 0.82;
+          desiredVy += this.tmpFlow.y * 0.82;
         }
 
-        // 5. Playfully curve around glowing Jellyfish (soft tangential swirl!)
+        // 5. Playfully curve around glowing Jellyfish (soft local swirl that heals immediately)
         const jellies = creatures.jellyfish;
         for (let j = 0; j < jellies.length; j++) {
           const jf = jellies[j];
           const jdx = f.x - jf.x;
           const jdy = f.y - jf.y;
-          const avoidR = jf.size * 2.35;
+          const avoidR = jf.size * 2.15;
           const d2 = jdx * jdx + jdy * jdy;
           if (d2 < avoidR * avoidR && d2 > 1) {
             const d = Math.sqrt(d2);
-            const push = (1 - d / avoidR) * 195;
+            const push = (1 - d / avoidR) * 135;
             const nx = jdx / d;
             const ny = jdy / d;
-            desiredVx += (nx - ny * 0.55) * push;
-            desiredVy += (ny + nx * 0.55) * push;
+            desiredVx += (nx - ny * 0.5) * push;
+            desiredVy += (ny + nx * 0.5) * push;
             if (d < avoidR * 0.72) jf.pingGlow();
           }
         }
 
-        // 6. Calmly part to open a corridor for the Big Guardian Fish, then rejoin behind it
+        // 6. Calmly part to open a local corridor for the Big Guardian Fish, then immediately rejoin
         creatures.guardian.applyPartingForce(f.x, f.y, this.tmpGuard);
-        desiredVx += this.tmpGuard.x * 1.15;
-        desiredVy += this.tmpGuard.y * 1.15;
+        desiredVx += this.tmpGuard.x * 0.82;
+        desiredVy += this.tmpGuard.y * 0.82;
 
         // Soft screen boundary cushion (keep fish gracefully inside water, above seabed)
         const padX = 24;
         const padTop = 26;
         const padBot = h * 0.885;
-        if (f.x < padX) desiredVx += (padX - f.x) * 6;
-        if (f.x > w - padX) desiredVx -= (f.x - (w - padX)) * 6;
-        if (f.y < padTop) desiredVy += (padTop - f.y) * 6;
-        if (f.y > padBot) desiredVy -= (f.y - padBot) * 6;
+        if (f.x < padX) desiredVx += (padX - f.x) * 8;
+        if (f.x > w - padX) desiredVx -= (f.x - (w - padX)) * 8;
+        if (f.y < padTop) desiredVy += (padTop - f.y) * 8;
+        if (f.y > padBot) desiredVy -= (f.y - padBot) * 8;
 
         // Clamp desired speed so transitions are fluid and graceful
         const dSpd = Math.hypot(desiredVx, desiredVy);
@@ -315,7 +358,9 @@
         }
 
         // Smooth velocity damping toward desired trajectory
-        const response = lerp(6.8, 9.2, moodNorm);
+        const cloudResp = lerp(4.2, 5.6, moodNorm);
+        const formResp = lerp(11.5, 14.5, moodNorm);
+        const response = lerp(cloudResp, formResp, lock);
         f.vx = damp(f.vx, desiredVx, response, dt);
         f.vy = damp(f.vy, desiredVy, response, dt);
 
@@ -323,7 +368,7 @@
         if (spd > maxSpeed) {
           f.vx = (f.vx / spd) * maxSpeed;
           f.vy = (f.vy / spd) * maxSpeed;
-        } else if (spd < minSpeed && spd > 0.01) {
+        } else if (lock < 0.5 && spd < minSpeed && spd > 0.01) {
           f.vx = (f.vx / spd) * minSpeed;
           f.vy = (f.vy / spd) * minSpeed;
         }
@@ -331,21 +376,21 @@
         f.x += f.vx * dt;
         f.y += f.vy * dt;
 
-        // Unified streamline heading: blend smoothly with formation tangent when settled in formation!
+        // Unified streamline heading: align tightly nose-to-tail along the formation curve!
         const tanMag = Math.hypot(this.tmpTarget.tx, this.tmpTarget.ty);
-        if (spd > 6 || tanMag > 0.1) {
+        if (spd > 4 || tanMag > 0.1) {
           let targetAngle = spd > 6 ? Math.atan2(f.vy, f.vx) : f.angle;
-          if (tanMag > 0.1 && !isFeeding && f.curiousFactor < 0.25 && flowMag < 30 && distToSlot < 42) {
+          if (lock > 0.2 && tanMag > 0.1 && !isFeeding && flowMag < 35 && distToSlot < 64) {
             const tanAngle = Math.atan2(this.tmpTarget.ty, this.tmpTarget.tx);
-            const blend = (1 - distToSlot / 42) * 0.78;
+            const blend = (1 - distToSlot / 64) * 0.90 * lock;
             const diff = NS.M.angleDiff(targetAngle, tanAngle);
             targetAngle += diff * blend;
           }
-          f.angle = dampAngle(f.angle, targetAngle, 11.5, dt);
+          f.angle = dampAngle(f.angle, targetAngle, 13.0, dt);
         }
 
-        // Tail beat speed scales with swimming velocity
-        f.tailPhase += dt * f.tailFreq * (0.65 + (spd / 160) * 0.9);
+        // Tail beat speed scales with swimming velocity (always softly beating so fish feel alive)
+        f.tailPhase += dt * f.tailFreq * (0.72 + (spd / 160) * 0.85);
 
         // Excited mood or golden leader sheds delicate golden sparkles
         if ((state.mood > 0.28 && Math.random() < dt * 0.45 * state.mood) || (f.isLeader && Math.random() < dt * 1.4)) {
@@ -365,6 +410,9 @@
         sumX += f.x;
         sumY += f.y;
       }
+
+      this.lastTotal = total;
+      this.lastFormation = formations.active;
 
       if (total > 0) {
         this.center.x = damp(this.center.x, sumX / total, 4, dt);
@@ -536,6 +584,7 @@
         sun * 0.98 +
         (f.isLeader ? 0.56 : 0) +
         (f.glows ? glowBlink * (0.45 + depth * 0.52) : 0) +
+        (f.eyeGlow || 0) * 0.24 +
         f.spawnFlash * 0.62 +
         f.curiousFactor * 0.22,
         baseAmbientRim,
