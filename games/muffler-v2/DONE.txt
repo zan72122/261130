@@ -1,0 +1,12 @@
+25 index.html
+29 style.css
+1480 js/animals.js
+347 js/audio.js
+623 js/giraffe.js
+329 js/input.js
+438 js/main.js
+255 js/palette.js
+656 js/path.js
+767 js/textures.js
+1028 js/world.js
+5977 total
