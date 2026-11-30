@@ -62,13 +62,24 @@
     }
 
     _pickSpecies(count, depth) {
-      // Every 25th fish (and milestone flourishes) can bring another golden leader fish
+      // Every 28th fish brings another golden leader fish
       if (count > 0 && count % 28 === 0) return 'leader';
       // Starting at 45 fish (midnight layer), bioluminescent glowing fish join frequently!
-      if (count >= 45 && Math.random() < lerp(0.32, 0.52, clamp((count - 45) / 50, 0, 1))) {
+      if (count >= 45 && Math.random() < lerp(0.46, 0.62, clamp((count - 45) / 50, 0, 1))) {
         return 'glow';
       }
       return NORMAL_POOL[count % NORMAL_POOL.length];
+    }
+
+    // Awaken bioluminescent lantern pulsing on part of the school upon entering Midnight (45 fish)
+    awakenMidnightGlow() {
+      for (let i = 0; i < this.fish.length; i++) {
+        const f = this.fish[i];
+        if (!f.isLeader && !f.glows && (i % 4 === 2 || i % 7 === 3)) {
+          f.glows = true;
+          f.spawnFlash = 0.75;
+        }
+      }
     }
 
     _createFish(x, y, speciesName) {
@@ -89,14 +100,19 @@
         aspect: spec.aspect,
         agility: spec.agility,
         glows: !!spec.glows,
+        glowFreq: rand(1.9, 3.6),
+        glowPhase: rand(0, TAU),
         isLeader: !!spec.isLeader,
         spawnFlash: 1.0,
         curiousFactor: 0,
-        curiousSlot: idx % 7 === 1, // ~14% of fish are extra curious and swim forward when still
+        curiousSlot: idx % 12 === 1 && idx < 60, // small handful peek forward when still, keeping formation crisp
         curiousSpotX: rand(0.24, 0.76),
         curiousSpotY: rand(0.26, 0.66),
         feedTarget: null,
-        feedTimer: 0
+        feedTimer: 0,
+        lastTx: x,
+        lastTy: y,
+        hasLastTarget: false
       };
       this.fish.push(fish);
       return fish;
@@ -151,13 +167,16 @@
     update(dt, time, w, h, state, formations, inputMgr, creatures, env, audio) {
       const total = this.fish.length;
       const moodNorm = (state.mood + 1) * 0.5; // 0 (calm) .. 1 (excited)
-      const speedMult = lerp(0.68, 1.52, moodNorm);
-      const maxSpeed = 215 * speedMult;
-      const minSpeed = 32 * speedMult;
+      const maxSpeed = lerp(290, 440, moodNorm);
+      const minSpeed = 16;
 
       let sumX = 0;
       let sumY = 0;
-      const calmFeeding = state.mood < -0.15;
+      const calmFeeding = state.mood < -0.15 && total >= 8;
+      let activeFeeders = 0;
+      for (let i = 0; i < total; i++) {
+        if (this.fish[i].feedTimer > 0) activeFeeders++;
+      }
 
       for (let i = 0; i < total; i++) {
         const f = this.fish[i];
@@ -170,25 +189,45 @@
         let tx = this.tmpTarget.x;
         let ty = this.tmpTarget.y;
 
-        // 2. Calm-mood plankton feeding: some fish gracefully dip to nibble glowing plankton!
-        if (calmFeeding && !f.isLeader && f.feedTimer <= 0 && Math.random() < dt * 0.22) {
+        // Estimate moving slot velocity so fish glide seamlessly ON the curve with near-zero lag!
+        let slotVx = 0;
+        let slotVy = 0;
+        if (f.hasLastTarget && dt > 0.0005) {
+          const stepDx = tx - f.lastTx;
+          const stepDy = ty - f.lastTy;
+          if (stepDx * stepDx + stepDy * stepDy < 65 * 65) {
+            slotVx = clamp(stepDx / dt, -240, 240);
+            slotVy = clamp(stepDy / dt, -240, 240);
+          }
+        }
+        f.lastTx = tx;
+        f.lastTy = ty;
+        f.hasLastTarget = true;
+
+        // 2. Calm-mood plankton feeding: at most 2 fish at a time dip to nibble glowing plankton
+        if (calmFeeding && activeFeeders < 2 && !f.isLeader && f.feedTimer <= 0 && Math.random() < dt * 0.14) {
           const pl = env.plankton;
           if (pl.length > 0) {
             const pick = pl[Math.floor(Math.random() * pl.length)];
-            if (pick && pick.eatenCooldown <= 0 && Math.hypot(pick.x - f.x, pick.y - f.y) < 260) {
+            if (pick && pick.eatenCooldown <= 0 && Math.hypot(pick.x - f.x, pick.y - f.y) < 220) {
               f.feedTarget = pick;
-              f.feedTimer = 2.6;
+              f.feedTimer = 2.2;
+              activeFeeders++;
             }
           }
         }
+        let isFeeding = false;
         if (f.feedTimer > 0 && f.feedTarget) {
           f.feedTimer -= dt;
           if (f.feedTarget.eatenCooldown > 0) {
             f.feedTarget = null;
             f.feedTimer = 0;
           } else {
+            isFeeding = true;
             tx = f.feedTarget.x;
             ty = f.feedTarget.y;
+            slotVx = 0;
+            slotVy = 0;
             const dFeed = Math.hypot(tx - f.x, ty - f.y);
             if (dFeed < 18) {
               f.feedTarget.eatenCooldown = 6.0;
@@ -197,42 +236,43 @@
               if (Math.random() < 0.35) audio.playPlanktonNibble();
               f.feedTarget = null;
               f.feedTimer = 0;
+              isFeeding = false;
             }
           }
         }
 
-        // 3. Long stillness (5+ seconds): curious fish gently swim forward to peek at the player!
+        // 3. Long stillness (5+ seconds): a small handful of curious fish gently peek forward
         const wantsCuriosity = f.curiousSlot && state.curiosity > 0.05;
         f.curiousFactor = damp(f.curiousFactor, wantsCuriosity ? state.curiosity : 0, 1.4, dt);
-        if (f.curiousFactor > 0.02) {
-          const cx = f.curiousSpotX * w + Math.sin(time * 0.75 + f.id) * 42;
-          const cy = f.curiousSpotY * h + Math.cos(time * 0.62 + f.id * 1.3) * 28;
-          tx = lerp(tx, cx, f.curiousFactor * 0.85);
-          ty = lerp(ty, cy, f.curiousFactor * 0.85);
+        if (f.curiousFactor > 0.02 && !isFeeding) {
+          const cx = f.curiousSpotX * w + Math.sin(time * 0.75 + f.id) * 32;
+          const cy = f.curiousSpotY * h + Math.cos(time * 0.62 + f.id * 1.3) * 22;
+          tx = lerp(tx, cx, f.curiousFactor * 0.75);
+          ty = lerp(ty, cy, f.curiousFactor * 0.75);
+          slotVx *= (1 - f.curiousFactor * 0.75);
+          slotVy *= (1 - f.curiousFactor * 0.75);
         }
 
-        // Steering force toward formation slot + streamline tangent flow
+        // Crisp, critically-damped formation tracking so shapes stay unmistakably readable!
         const dx = tx - f.x;
         const dy = ty - f.y;
         const distToSlot = Math.hypot(dx, dy);
-        const pull = clamp(distToSlot * 2.2, 0, 290) * f.agility * lerp(0.75, 1.32, moodNorm);
-        let ax = distToSlot > 1 ? (dx / distToSlot) * pull : 0;
-        let ay = distToSlot > 1 ? (dy / distToSlot) * pull : 0;
+        const kP = lerp(5.4, 7.6, moodNorm) * f.agility;
+        let desiredVx = dx * kP + slotVx;
+        let desiredVy = dy * kP + slotVy;
 
-        // Add streamline tangent momentum so the vortex/ribbon/heart flows seamlessly
-        const flowBoost = lerp(42, 118, moodNorm) * (1 - f.curiousFactor * 0.6);
-        ax += this.tmpTarget.tx * flowBoost;
-        ay += this.tmpTarget.ty * flowBoost;
-
-        // Subtle organic underwater wave drift
+        // Subtle organic living shimmer (kept small so silhouettes never blur!)
         const wv = wave2D(f.x, f.y, time + f.id * 0.17);
-        ax += Math.cos(wv * PI) * 24;
-        ay += Math.sin(wv * PI) * 24;
+        desiredVx += Math.cos(wv * PI) * 8.5;
+        desiredVy += Math.sin(wv * PI) * 8.5;
 
         // 4. Ride the player's drag water current (flow field!)
         inputMgr.sampleFlow(f.x, f.y, this.tmpFlow);
-        ax += this.tmpFlow.x * 1.15;
-        ay += this.tmpFlow.y * 1.15;
+        const flowMag = Math.hypot(this.tmpFlow.x, this.tmpFlow.y);
+        if (flowMag > 1) {
+          desiredVx += this.tmpFlow.x * 0.78;
+          desiredVy += this.tmpFlow.y * 0.78;
+        }
 
         // 5. Playfully curve around glowing Jellyfish (soft tangential swirl!)
         const jellies = creatures.jellyfish;
@@ -240,40 +280,44 @@
           const jf = jellies[j];
           const jdx = f.x - jf.x;
           const jdy = f.y - jf.y;
-          const avoidR = jf.size * 2.75;
+          const avoidR = jf.size * 2.35;
           const d2 = jdx * jdx + jdy * jdy;
           if (d2 < avoidR * avoidR && d2 > 1) {
             const d = Math.sqrt(d2);
-            const push = (1 - d / avoidR) * 260;
-            // Radial push + playful swirl tangent
+            const push = (1 - d / avoidR) * 195;
             const nx = jdx / d;
             const ny = jdy / d;
-            ax += (nx - ny * 0.65) * push;
-            ay += (ny + nx * 0.65) * push;
+            desiredVx += (nx - ny * 0.55) * push;
+            desiredVy += (ny + nx * 0.55) * push;
             if (d < avoidR * 0.72) jf.pingGlow();
           }
         }
 
         // 6. Calmly part to open a corridor for the Big Guardian Fish, then rejoin behind it
         creatures.guardian.applyPartingForce(f.x, f.y, this.tmpGuard);
-        ax += this.tmpGuard.x * 1.8;
-        ay += this.tmpGuard.y * 1.8;
+        desiredVx += this.tmpGuard.x * 1.15;
+        desiredVy += this.tmpGuard.y * 1.15;
 
         // Soft screen boundary cushion (keep fish gracefully inside water, above seabed)
-        const padX = 28;
-        const padTop = 32;
-        const padBot = h * 0.89;
-        if (f.x < padX) ax += (padX - f.x) * 8;
-        if (f.x > w - padX) ax -= (f.x - (w - padX)) * 8;
-        if (f.y < padTop) ay += (padTop - f.y) * 8;
-        if (f.y > padBot) ay -= (f.y - padBot) * 8;
+        const padX = 24;
+        const padTop = 26;
+        const padBot = h * 0.885;
+        if (f.x < padX) desiredVx += (padX - f.x) * 6;
+        if (f.x > w - padX) desiredVx -= (f.x - (w - padX)) * 6;
+        if (f.y < padTop) desiredVy += (padTop - f.y) * 6;
+        if (f.y > padBot) desiredVy -= (f.y - padBot) * 6;
 
-        // Integrate velocity with smooth drag
-        f.vx += ax * dt;
-        f.vy += ay * dt;
-        const damping = Math.exp(-2.15 * dt);
-        f.vx *= damping;
-        f.vy *= damping;
+        // Clamp desired speed so transitions are fluid and graceful
+        const dSpd = Math.hypot(desiredVx, desiredVy);
+        if (dSpd > maxSpeed) {
+          desiredVx = (desiredVx / dSpd) * maxSpeed;
+          desiredVy = (desiredVy / dSpd) * maxSpeed;
+        }
+
+        // Smooth velocity damping toward desired trajectory
+        const response = lerp(6.8, 9.2, moodNorm);
+        f.vx = damp(f.vx, desiredVx, response, dt);
+        f.vy = damp(f.vy, desiredVy, response, dt);
 
         const spd = Math.hypot(f.vx, f.vy);
         if (spd > maxSpeed) {
@@ -287,14 +331,21 @@
         f.x += f.vx * dt;
         f.y += f.vy * dt;
 
-        // Smooth heading alignment
-        if (spd > 5) {
-          const targetAngle = Math.atan2(f.vy, f.vx);
-          f.angle = dampAngle(f.angle, targetAngle, 9.5, dt);
+        // Unified streamline heading: blend smoothly with formation tangent when settled in formation!
+        const tanMag = Math.hypot(this.tmpTarget.tx, this.tmpTarget.ty);
+        if (spd > 6 || tanMag > 0.1) {
+          let targetAngle = spd > 6 ? Math.atan2(f.vy, f.vx) : f.angle;
+          if (tanMag > 0.1 && !isFeeding && f.curiousFactor < 0.25 && flowMag < 30 && distToSlot < 42) {
+            const tanAngle = Math.atan2(this.tmpTarget.ty, this.tmpTarget.tx);
+            const blend = (1 - distToSlot / 42) * 0.78;
+            const diff = NS.M.angleDiff(targetAngle, tanAngle);
+            targetAngle += diff * blend;
+          }
+          f.angle = dampAngle(f.angle, targetAngle, 11.5, dt);
         }
 
         // Tail beat speed scales with swimming velocity
-        f.tailPhase += dt * f.tailFreq * (0.65 + (spd / 150) * 0.95);
+        f.tailPhase += dt * f.tailFreq * (0.65 + (spd / 160) * 0.9);
 
         // Excited mood or golden leader sheds delicate golden sparkles
         if ((state.mood > 0.28 && Math.random() < dt * 0.45 * state.mood) || (f.isLeader && Math.random() < dt * 1.4)) {
@@ -426,7 +477,7 @@
           if ((pass === 0 && isForeground) || (pass === 1 && !isForeground)) continue;
 
           const sun = sampleSunbeamLight(f.x, f.y, w, h, time, depth);
-          this._drawSingleFish(ctx, f, sun, bodyStr, rimBright, rimSoft, glow, pal.bioStrength);
+          this._drawSingleFish(ctx, f, sun, bodyStr, rimBright, rimSoft, glow, pal.bioStrength, time, depth);
         }
       }
     }
@@ -467,30 +518,44 @@
       }
     }
 
-    _drawSingleFish(ctx, f, sun, bodyStr, rimBright, rimSoft, glowSprite, bioStrength) {
-      const scale = 1 + f.curiousFactor * 0.48 + f.spawnFlash * 0.16;
+    _drawSingleFish(ctx, f, sun, bodyStr, rimBright, rimSoft, glowSprite, bioStrength, time, depth) {
+      const scale = 1 + f.curiousFactor * 0.42 + f.spawnFlash * 0.16;
       const s = f.size * scale;
       const h = s * f.aspect;
       const wag = Math.sin(f.tailPhase) * s * 0.24;
       const wag2 = Math.sin(f.tailPhase - 1.2) * s * 0.32;
 
-      // Golden rim light flares brightly inside sunbeams, on leaders, glowing fish, and new arrivals!
-      const lightLevel = clamp(sun * 0.95 + (f.isLeader ? 0.55 : 0) + (f.glows ? 0.45 : 0) + f.spawnFlash * 0.65 + f.curiousFactor * 0.25, 0.22, 1.2);
+      // Rhythmic bioluminescent blinking/pulsing for lantern fish (hero light in Midnight!)
+      const glowBlink = f.glows
+        ? 0.22 + 0.78 * Math.pow(0.5 + 0.5 * Math.sin(time * f.glowFreq + f.glowPhase), 1.4)
+        : 0;
+
+      // Golden rim light flares inside sunbeams at surface; remains crisp & legible on every fish in midnight
+      const baseAmbientRim = lerp(0.36, 0.42, depth);
+      const lightLevel = clamp(
+        sun * 0.98 +
+        (f.isLeader ? 0.56 : 0) +
+        (f.glows ? glowBlink * (0.45 + depth * 0.52) : 0) +
+        f.spawnFlash * 0.62 +
+        f.curiousFactor * 0.22,
+        baseAmbientRim,
+        1.25
+      );
       const rimCol =
-        lightLevel > 0.58
-          ? `rgba(${rimBright[0]},${rimBright[1]},${rimBright[2]},${clamp(lightLevel * 0.92, 0.4, 1).toFixed(2)})`
-          : `rgba(${rimSoft[0]},${rimSoft[1]},${rimSoft[2]},${clamp(0.38 + lightLevel * 0.6, 0.36, 0.85).toFixed(2)})`;
+        lightLevel > 0.56
+          ? `rgba(${rimBright[0]},${rimBright[1]},${rimBright[2]},${clamp(lightLevel * 0.92, 0.48, 1).toFixed(2)})`
+          : `rgba(${rimSoft[0]},${rimSoft[1]},${rimSoft[2]},${clamp(0.46 + lightLevel * 0.48, 0.48, 0.86).toFixed(2)})`;
 
       // Soft bioluminescent / golden aura behind glowing fish & golden leaders (pre-baked sprite!)
       if (f.glows || f.isLeader || f.spawnFlash > 0.15) {
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
         const auraAlpha =
-          (f.glows ? 0.38 * bioStrength : 0) +
-          (f.isLeader ? 0.32 : 0) +
-          f.spawnFlash * 0.55;
-        ctx.globalAlpha = clamp(auraAlpha, 0, 0.85);
-        const auraR = s * (f.isLeader ? 3.8 : 3.2);
+          (f.glows ? glowBlink * (0.28 + depth * 0.36) * clamp(bioStrength * 0.75, 0.4, 1.35) : 0) +
+          (f.isLeader ? lerp(0.28, 0.40, depth) : 0) +
+          f.spawnFlash * 0.52;
+        ctx.globalAlpha = clamp(auraAlpha, 0, 0.92);
+        const auraR = s * (f.isLeader ? 3.8 : 3.2 + glowBlink * 1.1);
         ctx.drawImage(glowSprite, f.x - auraR * 0.5, f.y - auraR * 0.5, auraR, auraR);
         ctx.restore();
       }
@@ -584,11 +649,21 @@
 
       // --- Crisp Golden Rim Edge Highlight (signature look of concept-sakana-v2.webp!) ---
       ctx.strokeStyle = rimCol;
-      ctx.lineWidth = f.isLeader ? 2.1 : clamp(1.15 + lightLevel * 0.65, 1.1, 2.0);
+      ctx.lineWidth = f.isLeader ? 2.1 : clamp(1.25 + lightLevel * 0.65, 1.25, 2.05);
       ctx.beginPath();
       ctx.moveTo(s * 0.82, -h * 0.05);
       ctx.quadraticCurveTo(s * 0.12, -h * (f.species === 'round' ? 1.34 : f.species === 'bigfin' ? 1.25 : 1.02), -s * 0.66, -h * 0.12);
       ctx.stroke();
+
+      // Subtle ventral contour glint in deeper waters so every fish silhouette stays readable in Midnight!
+      if (!f.isLeader && depth > 0.35) {
+        ctx.strokeStyle = `rgba(${rimSoft[0]},${rimSoft[1]},${rimSoft[2]},${(0.28 * depth).toFixed(2)})`;
+        ctx.lineWidth = 0.95;
+        ctx.beginPath();
+        ctx.moveTo(s * 0.74, h * 0.05);
+        ctx.quadraticCurveTo(s * 0.10, h * 0.95, -s * 0.62, h * 0.10);
+        ctx.stroke();
+      }
 
       // Golden leader gets full luminous gold rim along both edges + tiny regal eye glint
       if (f.isLeader) {
@@ -611,15 +686,14 @@
         ctx.fill();
       }
 
-      // Bioluminescent Lantern Fish: glowing golden photophore dots along its body!
+      // Bioluminescent Lantern Fish: brightly blinking golden photophore dots along its body!
       if (f.glows) {
-        const pulse = 0.65 + 0.35 * Math.sin(f.tailPhase * 0.5 + f.id);
-        ctx.fillStyle = `rgba(255, 242, 194, ${(pulse * 0.95).toFixed(2)})`;
+        ctx.fillStyle = `rgba(255, 246, 206, ${clamp(0.28 + glowBlink * 0.72, 0.25, 1).toFixed(2)})`;
         for (let d = 0; d < 4; d++) {
-          const px = lerp(s * 0.42, -s * 0.36, d / 3);
+          const px = lerp(s * 0.44, -s * 0.38, d / 3);
           const py = Math.sin(d * 0.9) * h * 0.18;
           ctx.beginPath();
-          ctx.arc(px, py, Math.max(1.1, s * 0.07), 0, TAU);
+          ctx.arc(px, py, Math.max(1.2, s * (0.068 + glowBlink * 0.032)), 0, TAU);
           ctx.fill();
         }
       }
