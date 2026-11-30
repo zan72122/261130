@@ -106,7 +106,7 @@
       this.dragSpeed = damp(this.dragSpeed, speed, 14, dt);
 
       const totalFromStart = Math.hypot(p.x - this.startX, p.y - this.startY);
-      if (!this.isDragging && totalFromStart > 16) {
+      if (!this.isDragging && totalFromStart > 18) {
         this.isDragging = true;
       }
 
@@ -163,12 +163,15 @@
       } else {
         const pattern = this._classifyStroke(this.strokePoints);
         if (pattern && this.cb.onFormationGesture) {
-          this.cb.onFormationGesture(pattern, p.x, p.y);
+          const first = this.strokePoints[0];
+          const last = this.strokePoints[this.strokePoints.length - 1];
+          const dir = last && first && last.x - first.x < -12 ? -1 : 1;
+          this.cb.onFormationGesture(pattern, p.x, p.y, { dir });
         }
-        // Let residual drag currents dissipate smoothly so the newly formed shape snaps in cleanly
+        // Let residual drag currents dissipate swiftly so the newly formed shape locks in cleanly
         for (let i = 0; i < this.flowNodes.length; i++) {
           const n = this.flowNodes[i];
-          n.maxAge = Math.min(n.maxAge, n.age + 0.55);
+          n.maxAge = Math.min(n.maxAge, n.age + 0.42);
         }
       }
 
@@ -264,7 +267,7 @@
         }
       }
 
-      if (pathLen < 40) return null;
+      if (pathLen < 52) return null;
 
       const bboxW = Math.max(1, maxX - minX);
       const bboxH = Math.max(1, maxY - minY);
@@ -315,10 +318,10 @@
         this.mood = damp(this.mood, restTarget, 0.22, dt);
       }
 
-      // Gently relax extreme spatial bias over long idle so school doesn't stick forever in one corner
-      if (this.idleSeconds > 12) {
-        this.biasX = damp(this.biasX, 0, 0.08, dt);
-        this.biasY = damp(this.biasY, 0, 0.08, dt);
+      // Gently relax spatial bias when untouched so the formation naturally frames center screen
+      if (this.idleSeconds > 6) {
+        this.biasX = damp(this.biasX, 0, 0.14, dt);
+        this.biasY = damp(this.biasY, 0, 0.14, dt);
       }
 
       // Age flow nodes
