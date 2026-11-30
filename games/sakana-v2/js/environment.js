@@ -329,21 +329,25 @@
         p.ny = p.y / Math.max(1, h);
       }
 
-      // 4. Treasure chest opens ONLY at 30+ fish when the school forms a VORTEX overhead!
+      // 4. Treasure chest opens reliably:
+      //    - 30+ fish in vortex: opens after school center stays in center 50% overhead zone for 2 consecutive seconds
+      //    - 40+ fish insurance: opens immediately on passing through the center 50% overhead zone even once
       this.chest.glintPhase += dt * 2.4;
       if (!this.chest.isOpen && state.fishCount >= 30) {
-        const chestX = this.chest.x * w;
         const chestY = this.chest.y * h;
-        const dx = Math.abs(schoolCenter.x - chestX);
-        const aboveChest = dx < w * 0.35 && schoolCenter.y < chestY;
-        const isVortex = formationEngine.active === 'vortex' && formationEngine.weights.vortex > 0.55;
-        if (aboveChest && isVortex) {
-          this.chest.swirlCharge += dt;
-        } else {
-          this.chest.swirlCharge = Math.max(0, this.chest.swirlCharge - dt * 0.35);
-        }
-        if (this.chest.swirlCharge >= 1.0) {
+        const inOverheadZone =
+          Math.abs(schoolCenter.x - w * 0.5) <= w * 0.25 &&
+          schoolCenter.y < chestY;
+
+        if (state.fishCount >= 40 && inOverheadZone) {
           this.openTreasureChest(onChestOpen);
+        } else if (formationEngine.active === 'vortex' && inOverheadZone) {
+          this.chest.swirlCharge += dt;
+          if (this.chest.swirlCharge >= 2.0) {
+            this.openTreasureChest(onChestOpen);
+          }
+        } else {
+          this.chest.swirlCharge = 0;
         }
       }
       if (this.chest.isOpen) {
